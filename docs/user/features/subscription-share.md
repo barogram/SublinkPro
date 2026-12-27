@@ -18,6 +18,8 @@ Select **Clients** above the subscription list to open the bindings table and **
 
 Choose a default delivery mode per client. YAML and Stash clients can run a final subMod script once after subscription scripts, with the client ID as argument two. User-Agent matching is off by default. With client=auto, comma-separated keywords must identify exactly one enabled and authorized entry.
 
+Built-in client IDs cannot be aliases for other clients. Existing aliases that collide with those IDs are ignored. A Clash-only binding returns 400 for `client=mihomo`. Bind a template for the intended client and import its link.
+
 Share tokens remain valid. Managed downloads require an explicit bound client or its alias. Switching off binding restores automatic format selection.
 
 ---

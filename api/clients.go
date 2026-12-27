@@ -278,18 +278,7 @@ func resolveSubscriptionClient(c *gin.Context) string {
 
 func dispatchPreparedClientResponse(c *gin.Context, prepared preparedClientResponse) {
 	if prepared.ProfileTemplate != "" {
-		switch prepared.ClientType {
-		case "surge":
-			renderManagedSurgeProfile(c, prepared)
-		case "shadowrocket", "quanx":
-			if prepared.ProfileTemplate == services.NodesOnly {
-				renderPreparedConvertedClient(c, prepared)
-			} else {
-				renderNativeClient(c, prepared)
-			}
-		default:
-			renderPreparedClash(c, prepared)
-		}
+		renderClientProfile(c, prepared)
 		return
 	}
 	switch prepared.ClientType {
@@ -402,7 +391,7 @@ func writeSyntheticTemplateFile(pattern, content string) (string, error) {
 func buildPreparedResponseFromSubscription(sub models.Subcription, clientType string, shareID int) (preparedClientResponse, bool) {
 	preparedSub := sub
 	materializeClientType := clientType
-	if substore.IsSupportedTarget(clientType) || clientType == "mihomo" || clientType == "openclash" {
+	if substore.IsSupportedTarget(clientType) || clientType == "mihomo" {
 		materializeClientType = "clash"
 	}
 	if err := preparedSub.GetSub(materializeClientType); err != nil {

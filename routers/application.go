@@ -22,7 +22,7 @@ func RegisterApplication(r *gin.Engine, version string, skillFS fs.FS) {
 	Script(r)
 	SSE(r)
 	Settings(r)
-	Probes(r)
+	Enhanced(r)
 	ProxyGateway(r)
 	Tag(r)
 	Tasks(r)

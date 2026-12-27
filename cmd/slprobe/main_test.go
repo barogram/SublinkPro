@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"sublink/internal/probewire"
 )
 
 type response func(*http.Request) (*http.Response, error)
@@ -46,13 +48,13 @@ func TestBatch(t *testing.T) {
 }
 
 func TestEndpoint(t *testing.T) {
-	for _, base := range []string{"http://nas.example", "https://user:pass@nas.example", "https://nas.example/?key=bad", "http://127.0.0.1.example"} {
-		if _, err := endpoint(base); err == nil {
+	for _, base := range []string{"http://nas.example", "https://user:pass@nas.example", "https://nas.example/?key=bad", "http://127.0.0.1.example", "https://control.example/login", "https://control.example:65536", "https://control.example/?", "https://control.example/#fragment"} {
+		if _, err := probewire.ControllerURL(base); err == nil {
 			t.Fatal("insecure or invalid endpoint")
 		}
 	}
 	for _, base := range []string{"http://127.0.0.1:18733", "https://control.example"} {
-		if target, err := endpoint(base); err != nil || target != base+"/api/v1/probe/exchange" {
+		if target, err := probewire.ControllerURL(base + "/"); err != nil || target != base {
 			t.Fatal("unexpected controller URL")
 		}
 	}

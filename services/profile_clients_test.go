@@ -26,7 +26,7 @@ func TestProfileClientRegistry(t *testing.T) {
 }
 
 func TestProfileDefaultsRespectSavedClients(t *testing.T) {
-	saved := []ProfileClient{{ID: "private", Name: "Desktop", Engine: "yaml", Aliases: []string{"qx", "flclash"}}, {ID: "clash", Name: "Legacy", Engine: "yaml", Enabled: false}}
+	saved := []ProfileClient{{ID: "private", Name: "Desktop", Engine: "yaml", Aliases: []string{"qx", "flclash"}}, {ID: "clash", Name: "Legacy", Engine: "yaml", Enabled: false, Aliases: []string{"mihomo"}}}
 	items := withProfileDefaults(saved)
 	if err := validateClients(items, saved); err != nil {
 		t.Fatal(err)
@@ -34,10 +34,18 @@ func TestProfileDefaultsRespectSavedClients(t *testing.T) {
 	if items[1].Enabled || items[1].Name != "Legacy" || len(withProfileDefaults(items)) != len(items) {
 		t.Fatal("overwrote local settings")
 	}
+	if len(items[0].Aliases) != 1 || items[0].Aliases[0] != "qx" || len(items[1].Aliases) != 0 {
+		t.Fatal("a reserved client ID was kept as an alias")
+	}
+	found := map[string]bool{}
 	for _, v := range items {
-		if v.ID == "flclash" {
-			t.Error("alias collision")
-		}
+		found[v.ID] = true
+	}
+	if !found["mihomo"] || !found["flclash"] {
+		t.Fatal("missing independent client")
+	}
+	if validateClients([]ProfileClient{{ID: "clash", Name: "Desktop", Engine: "yaml", Aliases: []string{"mihomo"}}}, nil) == nil {
+		t.Fatal("reserved alias accepted without a matching preset")
 	}
 	items[0].Platforms = []string{"unknown"}
 	if validateClients(items, saved) == nil {
@@ -55,5 +63,22 @@ func TestMatchProfileAgent(t *testing.T) {
 	items[0].Enabled = false
 	if MatchProfileAgent(items, "Clash-Verge") != "" {
 		t.Fatal("disabled client matched")
+	}
+}
+
+func TestMihomoDownloadName(t *testing.T) {
+	c := ProfileClient{ID: "mihomo"}
+	for template, want := range map[string]string{
+		"Studio-Clash.yaml":      "Studio-Clash.yaml",
+		"Studio-Mihomo.yaml":     "Mihomo-Studio.yaml",
+		"Studio-Clash-Test.yaml": "Studio-Clash-Test.yaml",
+	} {
+		if got := c.DownloadName("./template/"+template, "Studio"); got != want {
+			t.Fatalf("%s: got %s, want %s", template, got, want)
+		}
+	}
+	c.Filename = "{name}-desktop"
+	if got := c.DownloadName("./template/Studio-Clash.yaml", "Studio"); got != "Studio-desktop.yaml" {
+		t.Fatal("ignored explicit filename")
 	}
 }

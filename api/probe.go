@@ -35,6 +35,7 @@ func ProbeState(c *gin.Context) {
 func ProbeSave(c *gin.Context) {
 	var input struct {
 		Action string
+		URL    string
 		Name   string
 		ID     int
 		Policy *models.ProbePolicy
@@ -45,9 +46,15 @@ func ProbeSave(c *gin.Context) {
 	}
 	err := probe.ErrInvalid
 	switch input.Action {
-	case "register":
+	case "url":
+		err = probe.SetURL(input.ID, input.URL)
+	case "register", "reveal":
 		var key string
-		key, err = probe.Register(input.Name)
+		if input.Action == "register" {
+			key, err = probe.Register(input.Name, input.URL)
+		} else {
+			key, err = probe.Reveal(input.ID)
+		}
 		if err == nil {
 			utils.OkWithData(c, gin.H{"token": key})
 			return
@@ -64,6 +71,10 @@ func ProbeSave(c *gin.Context) {
 	switch {
 	case err == nil:
 		ProbeState(c)
+	case errors.Is(err, probe.ErrURL):
+		utils.FailWithI18n(c, "请填写主控 HTTPS 根地址", "probe.invalidURL", nil)
+	case errors.Is(err, probe.ErrToken):
+		utils.FailWithI18n(c, "密钥不可用，请检查本机加密配置或重新添加检测端", "probe.tokenError", nil)
 	case errors.Is(err, probe.ErrOffline):
 		utils.FailWithI18n(c, "检测端尚未上线", "probe.offlineError", nil)
 	case errors.Is(err, probe.ErrBusy):

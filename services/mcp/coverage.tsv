@@ -304,8 +304,8 @@ GET	/c/	GetClient	subscription renderer	public	Share-authorized publication and 
 HEAD	/c/	GetClient	subscription renderer	public	Share-authorized publication and retrieval	—	—
 GET	/ruleset/:name	RuleProviderDownload	services/ruleproviders	public	Public rule-set retrieval	—	—
 HEAD	/ruleset/:name	RuleProviderDownload	services/ruleproviders	public	Public rule-set retrieval	—	—
-GET	/api/v1/settings/profile-clients	ListProfileClients	services.ProfileClients	web	/system/settings?tab=clients	authenticated session	TestProfileClientRoutes
-POST	/api/v1/settings/profile-clients	SaveProfileClients	services.ProfileClients	web	/system/settings?tab=clients	administrator session	TestProfileClientRoutes
-GET	/api/v1/settings/probes	ProbeState	services/probe	web	/system/settings?tab=probes	administrator session	TestProbeRoutes
-POST	/api/v1/settings/probes	ProbeSave	services/probe	web	/system/settings?tab=probes	administrator session	TestProbeRoutes
-POST	/api/v1/probe/exchange	ProbeExchange	services/probe	protocol	Detection agent transport	agent token	TestProbeRoutes
+GET	/api/v1/settings/profile-clients	ListProfileClients	services.ProfileClients	web	/system/settings?tab=clients	authenticated session	TestClientAndProbeRoutes
+POST	/api/v1/settings/profile-clients	SaveProfileClients	services.ProfileClients	web	/system/settings?tab=clients	administrator session	TestClientAndProbeRoutes
+GET	/api/v1/settings/probes	ProbeState	services/probe	web	/system/settings?tab=probes	administrator session	TestClientAndProbeRoutes
+POST	/api/v1/settings/probes	ProbeSave	services/probe	web	/system/settings?tab=probes	administrator session	TestClientAndProbeRoutes
+POST	/api/v1/probe/exchange	ProbeExchange	services/probe	protocol	Detection agent transport	agent token	TestClientAndProbeRoutes

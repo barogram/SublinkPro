@@ -13,6 +13,7 @@ import (
 )
 
 func TestAgentHandoff(t *testing.T) {
+	t.Setenv("SUBLINK_API_ENCRYPTION_KEY", strings.Repeat("a", 32))
 	old := database.DB
 	db := testutil.OpenMemoryDB(t, "probes")
 	database.DB = db
@@ -20,17 +21,30 @@ func TestAgentHandoff(t *testing.T) {
 	if err := db.AutoMigrate(&models.ProbeAgent{}, &models.ProbePolicy{}); err != nil {
 		t.Fatal(err)
 	}
-	a, e := Register("NAS")
+	a, e := Register("NAS", "https://controller.example")
 	if e != nil {
 		t.Fatal(e)
 	}
-	b, e := Register("Mac mini")
+	b, e := Register("Mac mini", "https://controller.example")
 	if e != nil {
 		t.Fatal(e)
 	}
 	x, y := Authenticate(a), Authenticate(b)
 	if x == 0 || y == 0 || x == y {
 		t.Fatal("identity")
+	}
+	if key, err := Reveal(x); err != nil || key != a {
+		t.Fatal("could not retrieve saved token")
+	}
+	if err := SetURL(x, "http://controller.example"); err != ErrURL {
+		t.Fatal("accepted an insecure remote URL")
+	}
+	if err := SetURL(x, "https://new.example:8443/"); err != nil {
+		t.Fatal(err)
+	}
+	device, err := models.ProbeByDigest(digest(a))
+	if err != nil || device.URL != "https://new.example:8443" || device.EncryptedToken == "" || strings.Contains(device.EncryptedToken, a) {
+		t.Fatal("incorrect stored connection settings")
 	}
 	p := models.ProbePolicy{Agent: x, Timeout: 7, Parallel: 4}
 	if Configure(p, 0) != ErrOffline {
@@ -59,7 +73,7 @@ func TestAgentHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(snap)
-	if strings.Contains(string(body), a) || strings.Contains(string(body), digest(b)) {
+	if strings.Contains(string(body), a) || strings.Contains(string(body), digest(b)) || strings.Contains(string(body), device.EncryptedToken) {
 		t.Fatal("leak")
 	}
 	s, err := Begin()
@@ -103,6 +117,9 @@ func TestAgentHandoff(t *testing.T) {
 	s.Close()
 	if Configure(p, x) != nil || Authenticate(a) != 0 {
 		t.Fatal("revocation")
+	}
+	if _, err := Reveal(x); err != ErrToken {
+		t.Fatal("revoked token revealed")
 	}
 }
 

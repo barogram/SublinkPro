@@ -301,7 +301,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 				if receipt.Status != "success" {
 					err = fmt.Errorf("检测端返回 %s", receipt.Status)
 				} else {
-					landingIP, qualityInfo = metadata(n, dialer, detectIPInLatency, detectQualityInLatency, landingIPUrl, qualityCheckURL)
+					landingIP, qualityInfo = mihomo.ProbeMetadata(n.Link, dialer, detectIPInLatency, detectQualityInLatency, landingIPUrl, qualityCheckURL)
 				}
 			} else if err == nil {
 				latency, landingIP, qualityInfo, err = mihomo.MihomoDelayTest(
@@ -588,7 +588,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 					if receipt.Status != "success" {
 						err = fmt.Errorf("检测端下载失败 %s", receipt.Status)
 					} else {
-						landingIP, qualityInfo = metadata(result.node, result.dialer, detectCountry, detectQuality, landingIPUrl, qualityCheckURL)
+						landingIP, qualityInfo = mihomo.ProbeMetadata(result.node.Link, result.dialer, detectCountry, detectQuality, landingIPUrl, qualityCheckURL)
 					}
 				} else {
 					speed, _, bytesDownloaded, landingIP, qualityInfo, err = mihomo.MihomoSpeedTest(

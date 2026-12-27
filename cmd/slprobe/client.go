@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -16,29 +15,22 @@ import (
 	"time"
 )
 
-func endpoint(base string) (string, error) {
-	u, err := url.Parse(base)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
-		return "", errors.New("invalid probe controller")
-	}
-	return strings.TrimRight(u.String(), "/") + "/api/v1/probe/exchange", nil
-}
-
 func start(in io.Reader, out io.Writer) error {
 	base := os.Getenv("SLPROBE_URL")
 	if base == "" {
 		return run(in, out)
 	}
-	target, err := endpoint(base)
+	origin, err := probewire.ControllerURL(base)
 	if err != nil {
 		return err
 	}
+	target := origin + "/api/v1/probe/exchange"
 	key := strings.TrimSpace(os.Getenv("SLPROBE_TOKEN"))
 	if len(key) != 64 {
 		return errors.New("missing probe token")
 	}
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	msg := probewire.Message{Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	msg := probewire.Message{URL: origin, Platform: runtime.GOOS + "/" + runtime.GOARCH}
 	for {
 		b, err := exchange(client, target, key, msg)
 		if err != nil {
@@ -59,7 +51,7 @@ func start(in io.Reader, out io.Writer) error {
 		go func() {
 			data, encodeErr := json.Marshal(b.Jobs)
 			var buf bytes.Buffer
-			m := probewire.Message{Platform: runtime.GOOS + "/" + runtime.GOARCH, Ticket: b.Ticket}
+			m := probewire.Message{URL: origin, Platform: runtime.GOOS + "/" + runtime.GOARCH, Ticket: b.Ticket}
 			if encodeErr != nil || run(bytes.NewReader(data), &buf) != nil || json.Unmarshal(buf.Bytes(), &m.Results) != nil {
 				m.Ticket = ""
 			}
@@ -76,7 +68,7 @@ func start(in io.Reader, out io.Writer) error {
 				}
 				break waiting
 			case <-tick.C:
-				if _, e := exchange(client, target, key, probewire.Message{Platform: msg.Platform, Busy: true}); errors.Is(e, errRevoked) {
+				if _, e := exchange(client, target, key, probewire.Message{URL: origin, Platform: msg.Platform, Busy: true}); errors.Is(e, errRevoked) {
 					tick.Stop()
 					return e
 				}

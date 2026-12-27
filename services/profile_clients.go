@@ -46,12 +46,22 @@ func defaultClients() []ProfileClient {
 	}
 }
 
-// Saved registries predate the extra clients. Preserve custom names, order,
-// aliases and switches, even when a built-in identifier has been repurposed.
+// A saved alias must never grant access to a different built-in client.
+func reservedClientIDs(defaults []ProfileClient) map[string]bool {
+	ids := make(map[string]bool, len(defaults))
+	for _, v := range defaults {
+		ids[v.ID] = true
+	}
+	return ids
+}
+
 func withProfileDefaults(items []ProfileClient) []ProfileClient {
 	defaults := defaultClients()
+	reserved := reservedClientIDs(defaults)
 	ids, names := map[string]bool{}, map[string]bool{}
-	for _, v := range items {
+	for i := range items {
+		v := &items[i]
+		v.Aliases = slices.DeleteFunc(v.Aliases, func(id string) bool { return reserved[id] })
 		ids[v.ID] = true
 		names[strings.ToLower(v.Name)] = true
 		for _, alias := range v.Aliases {
@@ -89,12 +99,13 @@ var fileRule = regexp.MustCompile(`^(?:[\p{L}\p{N} _.()-]|\{name\}|\{client\})+$
 var clientMu sync.Mutex
 
 func validateClients(items, previous []ProfileClient) error {
+	reserved := reservedClientIDs(defaultClients())
 	seen := map[string]bool{"auto": true, "constructor": true, "prototype": true}
 	names := map[string]bool{}
 	engines := map[string]string{}
 	for _, v := range items {
-		for _, id := range append([]string{v.ID}, v.Aliases...) {
-			if !clientID.MatchString(id) || seen[id] {
+		for i, id := range append([]string{v.ID}, v.Aliases...) {
+			if !clientID.MatchString(id) || seen[id] || i > 0 && reserved[id] {
 				return errors.New("invalid or duplicate client ID or alias")
 			}
 			seen[id] = true

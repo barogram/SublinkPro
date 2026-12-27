@@ -1093,5 +1093,5 @@ For example, `{"nodes":"write","subscriptions":"read"}` grants node reads and wr
 ## Enhanced detection agents
 
 - `GET /api/v1/settings/probes` returns devices, online state, policy and busy status to administrators.
-- `POST /api/v1/settings/probes` accepts actions `register` with name, `remove` with ID or `save` with policy (agent ID, timeout, parallel, download, supplement). Agent ID zero selects the controller. Never log registration responses.
+- `POST /api/v1/settings/probes` accepts actions `register` with name and controller URL, `url` with ID and URL, `reveal` with ID, `remove` with ID or `save` with policy (agent ID, timeout, parallel, download, supplement). Agent ID zero selects the controller. Never log registration or reveal responses. The URL is a saved install setting. Workers report the actual origin as `connectedURL` after a restart.
 - `POST /api/v1/probe/exchange` is private to the trusted worker. The dedicated bearer token cannot authorize settings or other administration calls. The worker pulls one ticket at a time and returns results for that ticket. Demo mode restricts all three routes.

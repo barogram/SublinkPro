@@ -20,8 +20,6 @@ func Settings(r *gin.Engine) {
 		SettingsGroup.POST("/base-templates", middlewares.DemoModeRestrict, api.UpdateBaseTemplate)
 
 		// 系统域名配置
-		SettingsGroup.GET("/profile-clients", api.ListProfileClients)
-		SettingsGroup.POST("/profile-clients", middlewares.DemoModeRestrict, api.SaveProfileClients)
 		SettingsGroup.GET("/system-domain", api.GetSystemDomain)
 		SettingsGroup.POST("/system-domain", middlewares.DemoModeRestrict, api.UpdateSystemDomain)
 

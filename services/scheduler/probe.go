@@ -8,7 +8,6 @@ import (
 	"sublink/constants"
 	"sublink/internal/probewire"
 	"sublink/models"
-	"sublink/services/mihomo"
 	"sublink/services/probe"
 )
 
@@ -77,26 +76,6 @@ func (r *probeRun) delayFailure(id int, invalidDialer bool) string {
 		return constants.StatusError
 	}
 	return constants.StatusTimeout
-}
-
-func metadata(n models.Node, d mihomo.CheckDialer, country, quality bool, ipURL, qualityURL string) (string, *mihomo.QualityCheckResult) {
-	if !country && !quality {
-		return "", nil
-	}
-	p, err := mihomo.GetMihomoAdapterForCheck(n.Link, d)
-	if err != nil {
-		return "", nil
-	}
-	defer func() { _ = p.Close() }()
-	var ip string
-	var q *mihomo.QualityCheckResult
-	if country {
-		ip = mihomo.FetchLandingIPWithAdapter(p, ipURL)
-	}
-	if quality {
-		q = mihomo.FetchQualityWithAdapter(p, qualityURL)
-	}
-	return ip, q
 }
 
 func missingProviders(summary models.UnlockSummary) []string {

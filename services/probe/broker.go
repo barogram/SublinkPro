@@ -16,6 +16,7 @@ import (
 )
 
 type Device struct {
+	ConnectedURL string `json:"connectedURL,omitempty"`
 	models.ProbeAgent
 	Seen     int64  `json:"seen"`
 	Platform string `json:"platform"`
@@ -38,6 +39,8 @@ var active *Session
 var preferredTarget = map[string]bool{}
 var ErrBusy = errors.New("检测任务正在运行")
 var ErrOffline = errors.New("检测端离线或尚未接入")
+var ErrURL = errors.New("检测端主控地址无效")
+var ErrToken = errors.New("检测端密钥不可用")
 var ErrInvalid = errors.New("检测端设置无效")
 
 func online(id int) bool       { return time.Now().Unix()-seen[id].Seen < 60 }
@@ -67,13 +70,43 @@ func Snapshot() (State, error) {
 	}
 	return s, err
 }
-func Register(name string) (string, error) {
+func SetURL(id int, raw string) error {
+	if id < 1 {
+		return ErrInvalid
+	}
+	value, err := probewire.ControllerURL(raw)
+	if err != nil {
+		return ErrURL
+	}
+	return models.UpdateProbeURL(id, value)
+}
+
+func Reveal(id int) (string, error) {
+	if id < 1 {
+		return "", ErrInvalid
+	}
+	key, err := models.ReadProbeToken(id)
+	if err != nil || key == "" || Authenticate(key) != id {
+		return "", ErrToken
+	}
+	return key, nil
+}
+
+func Register(name, raw string) (string, error) {
+	value, err := probewire.ControllerURL(raw)
+	if err != nil {
+		return "", ErrURL
+	}
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 100 {
 		return "", ErrInvalid
 	}
 	key := secret()
-	if err := models.CreateProbe(&models.ProbeAgent{Name: name, Digest: digest(key)}); err != nil {
+	encrypted, err := models.EncryptLocalSecret(key)
+	if err != nil {
+		return "", ErrToken
+	}
+	if err := models.CreateProbe(&models.ProbeAgent{Name: name, URL: value, EncryptedToken: encrypted, Digest: digest(key)}); err != nil {
 		return "", ErrInvalid
 	}
 	return key, nil
@@ -128,6 +161,13 @@ func Exchange(id int, m probewire.Message) (probewire.Batch, error) {
 	d := seen[id]
 	d.Seen = time.Now().Unix()
 	d.Platform = m.Platform
+	if m.URL != "" {
+		origin, err := probewire.ControllerURL(m.URL)
+		if err != nil {
+			return probewire.Batch{}, ErrURL
+		}
+		d.ConnectedURL = origin
+	}
 	seen[id] = d
 	if m.Ticket != "" {
 		if active == nil || active.Agent != id || active.pending == nil || !active.pending.delivered || active.pending.Ticket != m.Ticket {

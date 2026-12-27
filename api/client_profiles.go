@@ -214,3 +214,18 @@ func normalizeStashProfile(body []byte) ([]byte, error) {
 	}
 	return yaml.Marshal(&doc)
 }
+
+func renderClientProfile(c *gin.Context, prepared preparedClientResponse) {
+	switch prepared.ClientType {
+	case "surge":
+		renderManagedSurgeProfile(c, prepared)
+	case "shadowrocket", "quanx":
+		if prepared.ProfileTemplate == services.NodesOnly {
+			renderPreparedConvertedClient(c, prepared)
+		} else {
+			renderNativeClient(c, prepared)
+		}
+	default:
+		renderPreparedClash(c, prepared)
+	}
+}

@@ -11,7 +11,8 @@ import (
 
 func TestAgentNativeResult(t *testing.T) {
 	setupNodeCheckJobTest(t)
-	key, err := probe.Register("Home")
+	t.Setenv("SUBLINK_API_ENCRYPTION_KEY", "controller-test-key-0123456789abcdef")
+	key, err := probe.Register("Home", "https://controller.example")
 	if err != nil {
 		t.Fatal(err)
 	}

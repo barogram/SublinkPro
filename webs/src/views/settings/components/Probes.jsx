@@ -24,6 +24,7 @@ export default function Probes({ showMessage }) {
   const { data, error, mutate } = useProbes();
   const [draft, setDraft] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const [url, setURL] = useState(window.location.origin);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   if (error && !data) return <Alert severity="error">{t('probe.error')}</Alert>;
@@ -34,6 +35,7 @@ export default function Probes({ showMessage }) {
   const close = () => {
     setDialog(null);
     setName('');
+    setURL(window.location.origin);
   };
   const change = async (body) => {
     if (busy) return;
@@ -41,9 +43,12 @@ export default function Probes({ showMessage }) {
     try {
       const response = await changeProbe(body);
       if (body.action === 'register') setDialog({ token: response.token });
-      else {
+      else if (body.action === 'reveal') {
+        setDialog({ ...dialog, token: response.token, visible: true });
+        return;
+      } else {
         close();
-        setDraft(null);
+        if (body.action === 'save' || body.action === 'remove') setDraft(null);
         showMessage(t('probe.saved'));
       }
       await mutate();
@@ -84,6 +89,17 @@ export default function Probes({ showMessage }) {
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
             {d.platform} {d.seen ? new Date(d.seen * 1000).toLocaleString() : ''}
           </Typography>
+          {d.online && d.connectedURL && d.connectedURL !== d.url && <Chip size="small" color="warning" label={t('probe.pendingURL')} />}
+          <Button
+            size="small"
+            disabled={busy}
+            onClick={() => {
+              setURL(d.url || window.location.origin);
+              setDialog({ edit: d });
+            }}
+          >
+            {t('probe.edit')}
+          </Button>
           <Button
             color="error"
             size="small"
@@ -164,40 +180,66 @@ export default function Probes({ showMessage }) {
         )}
       </Stack>
       <Dialog fullWidth maxWidth="sm" open={!!dialog} onClose={busy ? undefined : close}>
-        <DialogTitle>{t(dialog?.token ? 'probe.connect' : dialog?.remove ? 'probe.revoke' : 'probe.add')}</DialogTitle>
+        <DialogTitle>
+          {dialog?.edit ? dialog.edit.name : t(dialog?.token ? 'probe.connect' : dialog?.remove ? 'probe.revoke' : 'probe.add')}
+        </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             {dialog?.register && (
               <TextField autoFocus label={t('probe.name')} placeholder="Mac mini" value={name} onChange={(e) => setName(e.target.value)} />
             )}
+            {(dialog?.edit || dialog?.register || dialog?.token) && (
+              <>
+                <TextField
+                  label="SLPROBE_URL"
+                  type="url"
+                  value={url}
+                  disabled={busy}
+                  onChange={(e) => setURL(e.target.value)}
+                  slotProps={{ input: { readOnly: !dialog.edit && !dialog.register } }}
+                  helperText={t('probe.loopback')}
+                />
+                {dialog.edit?.connectedURL && (
+                  <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                    {t('probe.actual', { url: dialog.edit.connectedURL })}
+                  </Typography>
+                )}
+                {dialog.edit && <Typography variant="body2">{t('probe.applyURL')}</Typography>}
+              </>
+            )}
+            {dialog?.edit && !dialog.token && (
+              <Button disabled={busy} onClick={() => change({ action: 'reveal', id: dialog.edit.id })}>
+                {t('probe.show')}
+              </Button>
+            )}
             {dialog?.remove && <Typography>{t('probe.confirm', { name: dialog.remove.name })}</Typography>}
             {dialog?.token && (
               <>
-                <Alert severity="warning">{t('probe.once')}</Alert>
-                <Typography>{t('probe.install')}</Typography>
-                <TextField label="SLPROBE_URL" value={window.location.origin} slotProps={{ input: { readOnly: true } }} />
+                {!dialog.edit && <Typography>{t('probe.install')}</Typography>}
                 <TextField
                   label="SLPROBE_TOKEN"
                   value={dialog.token}
-                  type="password"
+                  type={dialog.visible ? 'text' : 'password'}
                   slotProps={{ input: { readOnly: true } }}
                   onFocus={(e) => e.target.select()}
                 />
-                <Button
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(dialog.token);
-                      showMessage(t('probe.copied'));
-                    } catch {
-                      showMessage(t('probe.copyError'), 'error');
-                    }
-                  }}
-                >
-                  {t('probe.copy')}
-                </Button>
-                <Typography variant="body2" color="text.secondary">
-                  {t('probe.loopback')}
-                </Typography>
+                <Stack direction="row" spacing={1}>
+                  <Button onClick={() => setDialog({ ...dialog, visible: !dialog.visible })}>
+                    {t(dialog.visible ? 'probe.hide' : 'probe.show')}
+                  </Button>
+                  <Button
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(dialog.token);
+                        showMessage(t('probe.copied'));
+                      } catch {
+                        showMessage(t('probe.copyError'), 'error');
+                      }
+                    }}
+                  >
+                    {t('probe.copy')}
+                  </Button>
+                </Stack>
               </>
             )}
           </Stack>
@@ -207,8 +249,21 @@ export default function Probes({ showMessage }) {
             {t(dialog?.token ? 'probe.done' : 'probe.cancel')}
           </Button>
           {dialog?.register && (
-            <Button variant="contained" disabled={!name.trim() || busy} onClick={() => change({ action: 'register', name })}>
+            <Button
+              variant="contained"
+              disabled={!name.trim() || !url.trim() || busy}
+              onClick={() => change({ action: 'register', name, url: url.trim() })}
+            >
               {t('probe.create')}
+            </Button>
+          )}
+          {dialog?.edit && (
+            <Button
+              variant="contained"
+              disabled={busy || !url.trim() || url.trim() === dialog.edit.url}
+              onClick={() => change({ action: 'url', id: dialog.edit.id, url: url.trim() })}
+            >
+              {t('probe.saveURL')}
             </Button>
           )}
           {dialog?.remove && (

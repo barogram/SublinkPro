@@ -5,9 +5,11 @@ import (
 )
 
 type ProbeAgent struct {
-	ID     int    `json:"id" gorm:"primaryKey"`
-	Name   string `json:"name" gorm:"size:100;uniqueIndex"`
-	Digest string `json:"-" gorm:"size:64;uniqueIndex"`
+	URL            string `json:"url" gorm:"size:512"`
+	EncryptedToken string `json:"-"`
+	ID             int    `json:"id" gorm:"primaryKey"`
+	Name           string `json:"name" gorm:"size:100;uniqueIndex"`
+	Digest         string `json:"-" gorm:"size:64;uniqueIndex"`
 }
 
 type ProbePolicy struct {
@@ -25,6 +27,25 @@ func ProbeAgents() ([]ProbeAgent, error) {
 	err := database.DB.Order("id").Find(&agents).Error
 	return agents, err
 }
+func UpdateProbeURL(id int, url string) error {
+	r := database.DB.Model(&ProbeAgent{}).Where("id = ?", id).Update("url", url)
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected == 0 {
+		return database.DB.First(&ProbeAgent{}, id).Error
+	}
+	return nil
+}
+
+func ReadProbeToken(id int) (string, error) {
+	var a ProbeAgent
+	if err := database.DB.First(&a, id).Error; err != nil {
+		return "", err
+	}
+	return DecryptLocalSecret(a.EncryptedToken)
+}
+
 func CreateProbe(a *ProbeAgent) error { return database.DB.Create(a).Error }
 func RemoveProbe(id int) error        { return database.DB.Delete(&ProbeAgent{}, id).Error }
 func ProbeByDigest(d string) (ProbeAgent, error) {

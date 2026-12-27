@@ -26,6 +26,9 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import { Link } from 'react-router-dom';
+import { useAuth } from 'contexts/AuthContext';
+import { useProbes } from 'api/probes';
 import { useTaskProgress } from 'contexts/TaskProgressContext';
 import {
   getNodeCheckProfiles,
@@ -46,11 +49,25 @@ import MainCard from 'ui-component/cards/MainCard';
 import CheckJobDialog from './components/CheckJobDialog';
 import CheckJobList from './components/CheckJobList';
 
+function ProbeDestination() {
+  const { t } = useTranslation();
+  const { data } = useProbes();
+  const device = data?.devices.find((item) => item.id === data.policy.agent);
+  const destination = device ? device.name + (device.online ? '' : ' · ' + t('probe.offline')) : t('probe.local');
+  return (
+    <Button size="small" component={Link} to="/system/settings?tab=probes" sx={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
+      {t('probe.title')} {data && ' · ' + destination}
+    </Button>
+  );
+}
+
 const listData = (response) => (Array.isArray(response?.data) ? response.data : response?.data?.items || []);
 
 // 方案定义检测能力，任务定义编排；旧策略 ID 与单节点执行入口保持兼容。
 export default function NodeCheckList() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const isAdmin = [user?.role, ...(user?.roles || [])].some((role) => String(role || '').toLowerCase() === 'admin');
   const { registerOnComplete, unregisterOnComplete } = useTaskProgress();
   const [tab, setTab] = useState('plans');
   const [profiles, setProfiles] = useState([]);
@@ -198,6 +215,7 @@ export default function NodeCheckList() {
             />
           ))}
         </Tabs>
+        {isAdmin && <ProbeDestination />}
       </Stack>
       <Box sx={{ container: 'detection-center / inline-size', p: { xs: 1.25, sm: 2 } }}>
         {loadError && (

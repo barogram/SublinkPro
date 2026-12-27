@@ -3,6 +3,7 @@ package models
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"sublink/cache"
 	"sublink/database"
@@ -179,5 +180,36 @@ func TestAirportBackfillCountryImpliesAutoFillCountryOnSave(t *testing.T) {
 	}
 	if !updated.AutoFillCountry {
 		t.Fatal("expected auto_fill_country to be true when backfill_existing_country is true after update")
+	}
+}
+
+func TestRescheduleRetainsAirportImportTime(t *testing.T) {
+	setupAirportTestDB(t)
+	a := &Airport{Name: "reschedule", URL: "https://example.com/one", CronExpr: "0 */12 * * *", Enabled: true}
+	if err := a.Add(); err != nil {
+		t.Fatal(err)
+	}
+	last := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	next := last.Add(12 * time.Hour)
+	for _, test := range []struct{ write, scheduled *time.Time }{{&last, &next}, {nil, &next}, {nil, nil}} {
+		if err := a.UpdateRunTime(test.write, test.scheduled); err != nil {
+			t.Fatal(err)
+		}
+		var row Airport
+		if err := database.DB.First(&row, a.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		cached, ok := airportCache.Get(a.ID)
+		if !ok {
+			t.Fatal("missing cache")
+		}
+		for _, v := range []Airport{row, cached} {
+			if v.LastRunTime == nil || !v.LastRunTime.Equal(last) {
+				t.Fatal("reschedule erased import timestamp")
+			}
+			if (v.NextRunTime == nil) != (test.scheduled == nil) || v.NextRunTime != nil && !v.NextRunTime.Equal(*test.scheduled) {
+				t.Fatal("unexpected schedule")
+			}
+		}
 	}
 }

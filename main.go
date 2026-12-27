@@ -441,8 +441,12 @@ func Run() {
 	} else {
 		utils.Info("Gin trusted proxies: %s", strings.Join(trustedProxies, ", "))
 	}
-	// 初始化模板
-	Templateinit()
+	// Existing installations can keep only their explicitly managed templates.
+	if os.Getenv("SUBLINK_SEED_DEFAULT_TEMPLATES") != "0" {
+		Templateinit()
+	} else if err := models.MigrateTemplatesFromFiles("./template"); err != nil {
+		utils.Error("同步模板元数据失败: %v", err)
+	}
 
 	// 初始化代理客户端函数
 	utils.GetMihomoAdapterFunc = func(nodeLink string) (constant.Proxy, error) {

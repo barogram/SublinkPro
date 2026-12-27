@@ -97,7 +97,7 @@ func TestQualityAndLandingIPReleaseBorrowedConnections(t *testing.T) {
 	t.Cleanup(server.Close)
 	proxy := testutil.NewTrackingProxy(t, "")
 	for range 3 {
-		if got := fetchLandingIPWithAdapter(proxy, server.URL+"/ip"); got != "1.2.3.4" {
+		if got := FetchLandingIPWithAdapter(proxy, server.URL+"/ip"); got != "1.2.3.4" {
 			t.Fatalf("landing IP = %q", got)
 		}
 		connections.WaitForClosed(t)

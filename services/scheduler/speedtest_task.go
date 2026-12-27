@@ -9,6 +9,7 @@ import (
 	"sublink/services/geoip"
 	"sublink/services/mihomo"
 	"sublink/services/notifications"
+	"sublink/services/probe"
 	"sublink/services/unlock"
 	"sublink/utils"
 	"sync"
@@ -207,6 +208,17 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 	}
 	nodeResults := make([]nodeResult, len(nodes))
 	airportDialers := models.AirportTestDialerIDs()
+	var remote *probeRun
+	session, probeErr := probe.Begin()
+	if session != nil {
+		defer session.Close()
+		_ = tm.UpdateProgress(taskID, 0, "等待检测端 · "+session.Name, nil)
+		remote, probeErr = remoteChecks(ctx, session, nodes, airportDialers, speedTestMode != "tcp")
+	}
+	if probeErr != nil {
+		_ = tm.FailTask(taskID, probeErr.Error())
+		return probeErr
+	}
 
 	// 批量收集：测速结果列表（任务完成后批量写入数据库）
 	speedTestResults := make([]models.SpeedTestResult, 0, len(nodes))
@@ -283,7 +295,15 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 			var landingIP string
 			var qualityInfo *mihomo.QualityCheckResult
 			err := dialerErr
-			if err == nil {
+			if remote != nil {
+				receipt := remote.latency[n.ID]
+				latency = int(receipt.Delay)
+				if receipt.Status != "success" {
+					err = fmt.Errorf("检测端返回 %s", receipt.Status)
+				} else {
+					landingIP, qualityInfo = metadata(n, dialer, detectIPInLatency, detectQualityInLatency, landingIPUrl, qualityCheckURL)
+				}
+			} else if err == nil {
 				latency, landingIP, qualityInfo, err = mihomo.MihomoDelayTest(
 					n.Link, latencyTestUrl, speedTestTimeout, includeHandshake,
 					detectIPInLatency, landingIPUrl, detectQualityInLatency, qualityCheckURL, dialer,
@@ -346,7 +366,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 
 			// TCP模式下收集结果（稍后批量写入）
 			if speedTestMode == "tcp" {
-				preserveSpeed := config.PreserveSpeedResult
+				preserveSpeed := config.PreserveSpeedResult || remote != nil
 				if detectQualityInLatency && dialerErr == nil {
 					applyNodeQualityInfo(&n, qualityInfo)
 				}
@@ -358,10 +378,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 						n.SpeedStatus = constants.StatusUntested // TCP模式不测速度
 					}
 					n.DelayTime = -1
-					n.DelayStatus = constants.StatusTimeout
-					if dialerErr != nil {
-						n.DelayStatus = constants.StatusError
-					}
+					n.DelayStatus = remote.delayFailure(n.ID, dialerErr != nil)
 				} else {
 					successCount++
 					utils.Debug("节点 [%s] 延迟测试成功: %d ms", n.Name, latency)
@@ -506,10 +523,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 				nr.node.Speed = -1
 				nr.node.SpeedStatus = constants.StatusError // 因延迟失败无法测速
 				nr.node.DelayTime = -1
-				nr.node.DelayStatus = constants.StatusTimeout
-				if nr.invalidDialer {
-					nr.node.DelayStatus = constants.StatusError
-				}
+				nr.node.DelayStatus = remote.delayFailure(nr.node.ID, nr.invalidDialer)
 				nr.node.LatencyCheckAt = time.Now().Format("2006-01-02 15:04:05")
 				// 收集结果到批量更新列表（不再立即写数据库）
 				speedTestResults = append(speedTestResults, models.SpeedTestResult{
@@ -562,19 +576,34 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 				}
 
 				// 速度测试（延迟已在阶段一获取，同时可选检测落地IP）
-				speed, _, bytesDownloaded, landingIP, qualityInfo, err := mihomo.MihomoSpeedTest(
-					result.node.Link,
-					speedTestUrl,
-					speedTestTimeout,
-					detectCountry,
-					landingIPUrl,
-					detectQuality,
-					qualityCheckURL,
-					speedRecordMode,
-					peakSampleInterval,
-					result.dialer,
-				)
-
+				var speed float64
+				var bytesDownloaded int64
+				var landingIP string
+				var qualityInfo *mihomo.QualityCheckResult
+				var err error
+				if remote != nil {
+					receipt := remote.downloads[result.node.ID]
+					bytesDownloaded = receipt.Bytes
+					speed = receipt.Mbps / 8.388608
+					if receipt.Status != "success" {
+						err = fmt.Errorf("检测端下载失败 %s", receipt.Status)
+					} else {
+						landingIP, qualityInfo = metadata(result.node, result.dialer, detectCountry, detectQuality, landingIPUrl, qualityCheckURL)
+					}
+				} else {
+					speed, _, bytesDownloaded, landingIP, qualityInfo, err = mihomo.MihomoSpeedTest(
+						result.node.Link,
+						speedTestUrl,
+						speedTestTimeout,
+						detectCountry,
+						landingIPUrl,
+						detectQuality,
+						qualityCheckURL,
+						speedRecordMode,
+						peakSampleInterval,
+						result.dialer,
+					)
+				}
 				mu.Lock()
 				defer mu.Unlock()
 
@@ -762,6 +791,12 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 	}
 
 	// 批量写入所有测速结果到数据库（一次性操作，减少数据库I/O）
+	if remote != nil {
+		if err := remote.finish(ctx, nodes, speedTestResults, detectUnlock); err != nil {
+			_ = tm.FailTask(taskID, err.Error())
+			return err
+		}
+	}
 	if len(speedTestResults) > 0 {
 		if err := models.BatchUpdateSpeedResults(speedTestResults); err != nil {
 			utils.Error("批量更新测速结果失败: %v", err)
@@ -841,6 +876,9 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 			"fail":    failCount,
 			"total":   totalNodes,
 			"traffic": trafficData,
+		}
+		if remote != nil {
+			resultData["probe"] = remote.Name
 		}
 		var dialerFailureCount int
 		for _, result := range nodeResults {

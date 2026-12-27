@@ -318,6 +318,8 @@ export default function TemplateList() {
 
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const savePending = useRef(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
   const [currentTemplate, setCurrentTemplate] = useState(null);
@@ -508,6 +510,7 @@ export default function TemplateList() {
   };
 
   const handleCloseDialog = () => {
+    if (savePending.current) return;
     setDialogOpen(false);
     setEditorFullscreen(false);
     resetTemplateAIAssistant();
@@ -844,6 +847,9 @@ export default function TemplateList() {
   };
 
   const handleSubmit = async () => {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSavingTemplate(true);
     try {
       if (templateEditorMode === 'diff') {
         showMessage(t('templates.ai.messages.diffSaveBlocked'), 'warning');
@@ -879,8 +885,10 @@ export default function TemplateList() {
       resetTemplateAIAssistant();
       fetchTemplates(page, rowsPerPage);
     } catch (error) {
-      console.log(error);
       showMessage(error.message || (isEdit ? t('templates.messages.updateFailed') : t('templates.messages.addFailed')), 'error');
+    } finally {
+      savePending.current = false;
+      setSavingTemplate(false);
     }
   };
 
@@ -1396,7 +1404,7 @@ export default function TemplateList() {
         <Editor
           diff
           height={fullscreen ? '100%' : '350px'}
-          language={formData.category === 'surge' ? 'ini' : 'yaml'}
+          language={formData.category === 'clash' ? 'yaml' : 'ini'}
           original={aiAssistant.sourceText || ''}
           modified={aiAssistant.candidateText || ''}
           theme="template-ai-editor"
@@ -1412,7 +1420,7 @@ export default function TemplateList() {
       ) : (
         <Editor
           height={fullscreen ? '100%' : '350px'}
-          language={formData.category === 'surge' ? 'ini' : 'yaml'}
+          language={formData.category === 'clash' ? 'yaml' : 'ini'}
           value={formData.text}
           onMount={setupYamlDiagnostics}
           onChange={(value) => {
@@ -1420,7 +1428,7 @@ export default function TemplateList() {
           }}
           theme="template-ai-editor"
           beforeMount={configureTemplateMonacoTheme}
-          options={{ readOnly: converting }}
+          options={{ readOnly: converting || savingTemplate }}
         />
       )}
       {isAIEnabled && aiCommandOpen ? (
@@ -1579,6 +1587,8 @@ export default function TemplateList() {
     </Box>
   );
 
+  const categoryNames = { clash: 'Clash', surge: 'Surge', shadowrocket: 'Shadowrocket', quanx: 'Quantumult X' };
+  const nativeConf = ['shadowrocket', 'quanx'].includes(formData.category);
   const getCategoryChipSx = (category) => {
     const semanticColor = category === 'surge' ? palette.secondary : palette.primary;
 
@@ -1622,7 +1632,7 @@ export default function TemplateList() {
                 <Stack sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                   <Chip label={template.file} color="success" variant="outlined" sx={{ alignSelf: 'flex-start' }} />
                   <Typography variant="caption" color="text.secondary">
-                    {template.category === 'surge' ? 'Surge' : 'Clash'} · {template.create_date || '-'}
+                    {categoryNames[template.category] || 'Clash'} · {template.create_date || '-'}
                   </Typography>
                 </Stack>
                 <Stack direction="row" sx={{ '@media (pointer: coarse)': { '& .MuiIconButton-root': { width: 44, height: 44 } } }}>
@@ -1656,11 +1666,7 @@ export default function TemplateList() {
                     <Chip label={template.file} color="success" variant="outlined" size="small" />
                   </TableCell>
                   <TableCell>
-                    <Chip
-                      label={template.category === 'surge' ? 'Surge' : 'Clash'}
-                      size="small"
-                      sx={getCategoryChipSx(template.category)}
-                    />
+                    <Chip label={categoryNames[template.category] || 'Clash'} size="small" sx={getCategoryChipSx(template.category)} />
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2" sx={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1750,6 +1756,7 @@ export default function TemplateList() {
           )}
         </DialogTitle>
         <DialogContent
+          inert={savingTemplate ? true : undefined}
           sx={
             editorFullscreen
               ? {
@@ -1784,7 +1791,7 @@ export default function TemplateList() {
                     label={t('templates.fields.filename')}
                     value={formData.filename}
                     onChange={(e) => setFormData({ ...formData, filename: e.target.value })}
-                    placeholder={t('templates.placeholders.filename')}
+                    placeholder={nativeConf ? categoryNames[formData.category] + '.conf' : t('templates.placeholders.filename')}
                     sx={outlinedLabelFixSx}
                   />
                   <FormControl sx={{ minWidth: 120, ...outlinedLabelFixSx }}>
@@ -1792,14 +1799,24 @@ export default function TemplateList() {
                     <Select
                       value={formData.category}
                       label={t('templates.fields.category')}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          category: e.target.value,
+                          ...(['quanx', 'shadowrocket'].includes(e.target.value) ? { ruleSource: '' } : {})
+                        })
+                      }
                     >
-                      <MenuItem value="clash">Clash</MenuItem>
-                      <MenuItem value="surge">Surge</MenuItem>
+                      {Object.entries(categoryNames).map(([key, label]) => (
+                        <MenuItem key={key} value={key}>
+                          {label}
+                        </MenuItem>
+                      ))}
                     </Select>
                   </FormControl>
                 </Stack>
                 <Autocomplete
+                  disabled={nativeConf}
                   freeSolo
                   options={aclPresets}
                   sx={outlinedLabelFixSx}
@@ -1967,9 +1984,16 @@ export default function TemplateList() {
         </DialogContent>
         {!editorFullscreen && (
           <DialogActions>
-            <Button onClick={handleCloseDialog}>{t('common.cancel')}</Button>
-            <Button variant="contained" disabled={templateEditorMode === 'diff'} onClick={handleSubmit}>
-              {t('common.confirm')}
+            <Button disabled={savingTemplate} onClick={handleCloseDialog}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="contained"
+              aria-busy={savingTemplate}
+              disabled={savingTemplate || templateEditorMode === 'diff' || converting}
+              onClick={handleSubmit}
+            >
+              {savingTemplate ? t('templates.messages.savingTemplate') : t('common.confirm')}
             </Button>
           </DialogActions>
         )}

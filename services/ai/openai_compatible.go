@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -114,6 +115,9 @@ type TestResult struct {
 }
 
 const connectionTestMaxTokens = 16
+const connectionTestRetryMaxTokens = 256
+
+var errEmptyChatCompletionStream = errors.New("AI /chat/completions 流未返回有效内容")
 
 const TemplateEditMockBaseURL = "mock://template-ai-edit"
 
@@ -482,7 +486,7 @@ func (c *Client) StreamChatCompletions(ctx context.Context, messages []Message, 
 	}
 	content := strings.TrimSpace(builder.String())
 	if content == "" {
-		return "", finishReason, usage, fmt.Errorf("AI /chat/completions 流未返回有效内容")
+		return "", finishReason, usage, errEmptyChatCompletionStream
 	}
 	return content, finishReason, usage, nil
 }
@@ -644,6 +648,17 @@ func (c *Client) TestConnection(ctx context.Context) (*TestResult, error) {
 	var err error
 	if testClient.requestType == RequestTypeChatCompletions {
 		content, finishReason, usage, err = testClient.StreamChatCompletions(ctx, messages, nil)
+		// Some compatible models spend the initial budget on reasoning before emitting text.
+		if errors.Is(err, errEmptyChatCompletionStream) && finishReason == "length" && ctx.Err() == nil {
+			retryMax := connectionTestRetryMaxTokens
+			if c.maxTokens > 0 && c.maxTokens < retryMax {
+				retryMax = c.maxTokens
+			}
+			if retryMax > testClient.maxTokens {
+				testClient.maxTokens = retryMax
+				content, finishReason, usage, err = testClient.StreamChatCompletions(ctx, messages, nil)
+			}
+		}
 	} else {
 		content, finishReason, usage, err = testClient.StreamResponses(ctx, messages, nil)
 	}

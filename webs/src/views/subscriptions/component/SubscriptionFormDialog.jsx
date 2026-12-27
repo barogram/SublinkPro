@@ -1,3 +1,5 @@
+import { nodesOnly, supportsNodes, matchesProfile } from 'api/profileFormats';
+import { useProfileClients } from 'api/profileClients';
 import { useMemo, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import useMediaQuery from '@mui/material/useMediaQuery';
@@ -122,6 +124,7 @@ export default function SubscriptionFormDialog({
   setNamingMode,
   onClose,
   onSubmit,
+  savingBinding,
   onPreview,
   previewLoading,
   onAddNode,
@@ -136,6 +139,7 @@ export default function SubscriptionFormDialog({
   onToggleAllSelected
 }) {
   const { t } = useTranslation();
+  const { data: clients = [], error: clientError } = useProfileClients();
   const theme = useTheme();
   const { isDark } = useResolvedColorScheme();
   const matchDownMd = useMediaQuery(theme.breakpoints.down('md'));
@@ -433,58 +437,129 @@ export default function SubscriptionFormDialog({
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 />
 
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={Boolean(formData.clientTemplates)}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          clientTemplates: e.target.checked ? {} : null
+                        })
+                      }
+                    />
+                  }
+                  label={t('subscriptions.form.basic.clientTemplates')}
+                />
+                {formData.clientTemplates && (
+                  <>
+                    <Typography variant="caption" color="text.secondary">
+                      {t('subscriptions.form.basic.clientTemplatesHelp')}
+                    </Typography>
+                    <Grid container spacing={2}>
+                      {clientError && <Typography color="error">{t('profileClients.loadError')}</Typography>}
+                      {clients
+                        .filter((v) => v.enabled || formData.clientTemplates[v.client])
+                        .map(({ client, name, engine, enabled, default_template: recommended }) => {
+                          const label = enabled ? name : name + ' · ' + t('profileClients.disabled');
+                          return (
+                            <Grid key={client} size={{ xs: 12, sm: 4 }}>
+                              <FormControl fullWidth size="small">
+                                <InputLabel id={'binding-' + client} shrink>
+                                  {label}
+                                </InputLabel>
+                                <Select
+                                  labelId={'binding-' + client}
+                                  label={label}
+                                  autoFocus={client === formData.focusClient}
+                                  value={formData.clientTemplates[client] ?? ''}
+                                  displayEmpty
+                                  onChange={(e) => {
+                                    const clientTemplates = { ...formData.clientTemplates };
+                                    if (e.target.value) clientTemplates[client] = e.target.value;
+                                    else delete clientTemplates[client];
+                                    setFormData({ ...formData, clientTemplates });
+                                  }}
+                                >
+                                  <MenuItem value="">{t('subscriptions.form.basic.clashTemplateNone')}</MenuItem>
+                                  {supportsNodes(engine) && (
+                                    <MenuItem disabled={!enabled} value={nodesOnly}>
+                                      {t('profileClients.nodes')}
+                                    </MenuItem>
+                                  )}
+                                  {templates
+                                    .filter((item) => matchesProfile(item, engine))
+                                    .map(({ file }) => (
+                                      <MenuItem disabled={!enabled} key={file} value={`./template/${file}`}>
+                                        {file}
+                                        {recommended === './template/' + file ? ' · ' + t('profileClients.recommended') : ''}
+                                      </MenuItem>
+                                    ))}
+                                </Select>
+                              </FormControl>
+                            </Grid>
+                          );
+                        })}
+                    </Grid>
+                  </>
+                )}
+
                 <Grid container spacing={2}>
-                  <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel shrink>{t('subscriptions.form.basic.clashTemplate')}</InputLabel>
-                      <Select
-                        variant={'outlined'}
-                        value={formData.clash}
-                        label={t('subscriptions.form.basic.clashTemplate')}
-                        onChange={(e) => setFormData({ ...formData, clash: e.target.value })}
-                        displayEmpty
-                      >
-                        <MenuItem value="">
-                          <Typography color="text.secondary">{t('subscriptions.form.basic.clashTemplateNone')}</Typography>
-                        </MenuItem>
-                        {clashTemplates.map((t) => (
-                          <MenuItem key={t.file} value={`./template/${t.file}`}>
-                            {t.file}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                    {clashTemplates.length === 0 && (
-                      <Alert severity="warning" sx={{ mt: 1 }}>
-                        <Typography variant="caption">{t('subscriptions.form.basic.clashTemplateHelper')}</Typography>
-                      </Alert>
-                    )}
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel shrink>{t('subscriptions.form.basic.surgeTemplate')}</InputLabel>
-                      <Select
-                        value={formData.surge}
-                        label={t('subscriptions.form.basic.surgeTemplate')}
-                        onChange={(e) => setFormData({ ...formData, surge: e.target.value })}
-                        displayEmpty
-                      >
-                        <MenuItem value="">
-                          <Typography color="text.secondary">{t('subscriptions.form.basic.clashTemplateNone')}</Typography>
-                        </MenuItem>
-                        {surgeTemplates.map((t) => (
-                          <MenuItem key={t.file} value={`./template/${t.file}`}>
-                            {t.file}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                    {surgeTemplates.length === 0 && (
-                      <Alert severity="warning" sx={{ mt: 1 }}>
-                        <Typography variant="caption">{t('subscriptions.form.basic.surgeTemplateHelper')}</Typography>
-                      </Alert>
-                    )}
-                  </Grid>
+                  {!formData.clientTemplates && (
+                    <>
+                      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                        <FormControl fullWidth size="small">
+                          <InputLabel shrink>{t('subscriptions.form.basic.clashTemplate')}</InputLabel>
+                          <Select
+                            variant={'outlined'}
+                            value={formData.clash}
+                            label={t('subscriptions.form.basic.clashTemplate')}
+                            onChange={(e) => setFormData({ ...formData, clash: e.target.value })}
+                            displayEmpty
+                          >
+                            <MenuItem value="">
+                              <Typography color="text.secondary">{t('subscriptions.form.basic.clashTemplateNone')}</Typography>
+                            </MenuItem>
+                            {clashTemplates.map((t) => (
+                              <MenuItem key={t.file} value={`./template/${t.file}`}>
+                                {t.file}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+                        {clashTemplates.length === 0 && (
+                          <Alert severity="warning" sx={{ mt: 1 }}>
+                            <Typography variant="caption">{t('subscriptions.form.basic.clashTemplateHelper')}</Typography>
+                          </Alert>
+                        )}
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                        <FormControl fullWidth size="small">
+                          <InputLabel shrink>{t('subscriptions.form.basic.surgeTemplate')}</InputLabel>
+                          <Select
+                            value={formData.surge}
+                            label={t('subscriptions.form.basic.surgeTemplate')}
+                            onChange={(e) => setFormData({ ...formData, surge: e.target.value })}
+                            displayEmpty
+                          >
+                            <MenuItem value="">
+                              <Typography color="text.secondary">{t('subscriptions.form.basic.clashTemplateNone')}</Typography>
+                            </MenuItem>
+                            {surgeTemplates.map((t) => (
+                              <MenuItem key={t.file} value={`./template/${t.file}`}>
+                                {t.file}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+                        {surgeTemplates.length === 0 && (
+                          <Alert severity="warning" sx={{ mt: 1 }}>
+                            <Typography variant="caption">{t('subscriptions.form.basic.surgeTemplateHelper')}</Typography>
+                          </Alert>
+                        )}
+                      </Grid>
+                    </>
+                  )}
                   <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                     <DevicePolicyFields
                       defaults
@@ -1362,7 +1437,7 @@ export default function SubscriptionFormDialog({
           </Button>
           <Stack direction="row" spacing={1}>
             <Button onClick={onClose}>{t('subscriptions.form.actions.close')}</Button>
-            <Button variant="contained" onClick={onSubmit}>
+            <Button variant="contained" disabled={savingBinding} onClick={onSubmit}>
               {t('subscriptions.form.actions.confirm')}
             </Button>
           </Stack>

@@ -30,6 +30,9 @@ import BackupIcon from '@mui/icons-material/Backup';
 // project imports
 import { getSettingsTab } from './settingsTab';
 import MainCard from 'ui-component/cards/MainCard';
+import Probes from './components/Probes';
+import ProfileClients from './components/ProfileClients';
+import DevicesIcon from '@mui/icons-material/Devices';
 import ProfileSettings from './components/ProfileSettings';
 import SubscriptionAddressSettings from './components/SubscriptionAddressSettings';
 import TelegramSettings from './components/TelegramSettings';
@@ -125,6 +128,8 @@ export default function UserSettings() {
   const tabs = [
     { value: 0, label: t('settings.tabs.profile'), icon: <PersonIcon /> },
     { value: 1, label: t('settings.tabs.subscriptionAddress'), icon: <LanguageIcon /> },
+    { value: 10, label: t('profileClients.title'), icon: <DevicesIcon />, disabled: !isAdmin },
+    { value: 11, label: t('probe.title'), icon: <CloudQueueIcon />, disabled: !isAdmin },
     { value: 3, label: t('settings.tabs.nodeDedup'), icon: <TuneIcon /> },
     { value: 4, label: t('settings.tabs.globalNodeProcessing'), icon: <FilterAltIcon /> },
     { value: 2, label: t('settings.tabs.telegram'), icon: <TelegramIcon /> },
@@ -245,6 +250,14 @@ export default function UserSettings() {
 
       <TabPanel value={tabValue} index={1}>
         <SubscriptionAddressSettings showMessage={showMessage} />
+      </TabPanel>
+
+      <TabPanel value={tabValue} index={10}>
+        {isAdmin && <ProfileClients showMessage={showMessage} />}
+      </TabPanel>
+
+      <TabPanel value={tabValue} index={11}>
+        {isAdmin && <Probes showMessage={showMessage} />}
       </TabPanel>
 
       <TabPanel value={tabValue} index={2}>

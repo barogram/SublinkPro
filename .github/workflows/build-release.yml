@@ -5,6 +5,7 @@ on:
     tags:
       - 'v*'
     branches-ignore:
+      - 'enhanced'
       - 'dependabot/**'
     paths-ignore:
       # 文档文件（不包括 skills/sublinkpro，它会被嵌入到二进制文件中）

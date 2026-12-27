@@ -4,7 +4,7 @@ Complete, verified endpoint catalog for the SublinkPro REST API. Base URL: `http
 
 Every command below was cross-checked against the backend handlers (`api/*.go`, `routers/*.go`) **and** the live frontend calls (`webs/src/api/*.js`), which are the authoritative source for paths, methods, content types, and exact field names.
 
-All routes under `/api/v1/...` require authentication via the `X-API-Key` header. The subscription-consume path `/c/` uses a share token instead (see Shares).
+Most routes under `/api/v1/...` support the `X-API-Key` header. Agent management requires an administrator. The agent exchange requires its own bearer token. The subscription-consume path `/c/` uses a share token instead (see Shares).
 
 ---
 
@@ -1050,6 +1050,10 @@ All device management endpoints require the existing administrator/API-key authe
 
 Device fields: `id`, `share_id`, `name`, `os`, `model`, `revoked`, `created_at`, `last_access_at`. Raw HWIDs and their stored digests are never included. Restore consumes capacity; revoke frees capacity while retaining a deny record. Ordinary `/refresh` preserves bindings.
 
+Authenticated GET `/api/v1/settings/profile-clients` returns the ordered registry. Admin POST (disabled in demo mode) accepts the full array of `{client,name,engine,enabled,aliases,filename,platforms?,default_template?,agent_keywords?,script_id?}`. Engines are yaml, stash, surge, shadowrocket and quanx. Platforms are labels. Optional agent_keywords are case-insensitive substrings used only by client=auto with a unique enabled and bound match. Optional script_id selects a final YAML or Stash subMod override with the client ID as argument two. Default template choices never authorize a download. For shadowrocket and quanx, bind @nodes for a node-only Sub-Store conversion or a complete local .conf for verbatim delivery. The latter does not inject a managed URL. Conversion errors do not fall back to another client. IDs and engines cannot change once saved. The filename stem accepts {name} and {client}.
+
+On create and update, the JSON config field `client_templates` maps clients to local paths, e.g. `{"clash":"./template/desktop.yaml","stash":"./template/mobile.yaml","openclash":"./template/router.yaml","surge":"./template/managed.conf"}`. Bind at least one client. Omit this field for automatic format selection. Managed GET and HEAD requests require `/c/?token=...&client=...` with a bound client (clash and mihomo are independent, surge-mac aliases surge, surge-ios is separate). Missing or unbound clients return 400. Expired managed shares return 403. An unavailable template returns 503. Surge requires an HTTPS system domain and injects the managed URL.
+
 `GET /c/?token=...` requires a valid, single `X-HWID` header when `max_devices > 0`, regardless of client brand. Query parameters cannot supply device identity. Bindings are allocated atomically only after successful generation. Unlimited shares use the ordinary download path without a device registration transaction. Token and share availability are rechecked before sending a response. `HEAD /c/` validates access without allocating slots. Responses use `Cache-Control: private, no-store`.
 
 HTTP 403 JSON codes: `hwid_required`, `hwid_invalid`, `device_revoked`, `device_limit_exceeded`, `share_unavailable`. HTTP 503 `device_check_unavailable` means validation failed; HTTP 502 `subscription_generation_failed` means no device was bound. Clients may show a generic HTTP failure rather than the server message. An unbound link forwarded early may have its slots claimed by someone else. Revocation affects only future downloads; already downloaded nodes remain usable. This does not prevent exported node use or forged device identifiers.
@@ -1085,3 +1089,9 @@ The `rateLimits` object contains `transport` and `tools`, each with integer `per
 Deleting an active record returns HTTP 409 with `mcp.errors.recordActive`. Missing records return HTTP 404 with `mcp.errors.recordMissing`.
 
 For example, `{"nodes":"write","subscriptions":"read"}` grants node reads and writes, plus subscription reads. Omitted modules grant no access. See the [MCP connection guide](https://github.com/ZeroDeng01/sublinkPro/blob/dev/docs/user/features/mcp.md) for OAuth discovery and client configuration.
+
+## Enhanced detection agents
+
+- `GET /api/v1/settings/probes` returns devices, online state, policy and busy status to administrators.
+- `POST /api/v1/settings/probes` accepts actions `register` with name, `remove` with ID or `save` with policy (agent ID, timeout, parallel, download, supplement). Agent ID zero selects the controller. Never log registration responses.
+- `POST /api/v1/probe/exchange` is private to the trusted worker. The dedicated bearer token cannot authorize settings or other administration calls. The worker pulls one ticket at a time and returns results for that ticket. Demo mode restricts all three routes.

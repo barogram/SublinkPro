@@ -41,7 +41,7 @@ const EXPANDED_CLIENT_LINKS = [
 /**
  * ShareExportDialog - Batch export share links to text file
  */
-export default function ShareExportDialog({ open, onClose, selectedShares, serverUrl, subStoreTargets }) {
+export default function ShareExportDialog({ open, onClose, selectedShares, serverUrl, subStoreTargets, profileClients }) {
   const theme = useTheme();
   const { t } = useTranslation();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -71,9 +71,9 @@ export default function ShareExportDialog({ open, onClose, selectedShares, serve
   // Reset to default when dialog opens
   useEffect(() => {
     if (open) {
-      setSelectedClientType('auto');
+      setSelectedClientType(profileClients?.[0]?.client ?? 'auto');
     }
-  }, [open]);
+  }, [open, profileClients]);
 
   // Handle export/download
   const handleExport = () => {
@@ -99,17 +99,19 @@ export default function ShareExportDialog({ open, onClose, selectedShares, serve
   };
 
   // Build available client type options
-  const allOptions = [
-    { value: 'auto', label: t('subscriptions.share.exportDialog.formatAuto') },
-    ...NATIVE_CLIENT_LINKS.map((client) => ({
-      value: client.client,
-      label: t(`subscriptions.share.exportDialog.format${client.key.charAt(0).toUpperCase() + client.key.slice(1)}`)
-    })),
-    ...EXPANDED_CLIENT_LINKS.filter((client) => subStoreTargets?.includes(client.client)).map((client) => ({
-      value: client.client,
-      label: client.key.charAt(0).toUpperCase() + client.key.slice(1)
-    }))
-  ];
+  const allOptions = profileClients
+    ? profileClients.map(({ name, client }) => ({ value: client, label: name }))
+    : [
+        { value: 'auto', label: t('subscriptions.share.exportDialog.formatAuto') },
+        ...NATIVE_CLIENT_LINKS.map((client) => ({
+          value: client.client,
+          label: t(`subscriptions.share.exportDialog.format${client.key.charAt(0).toUpperCase() + client.key.slice(1)}`)
+        })),
+        ...EXPANDED_CLIENT_LINKS.filter((client) => subStoreTargets?.includes(client.client)).map((client) => ({
+          value: client.client,
+          label: client.key.charAt(0).toUpperCase() + client.key.slice(1)
+        }))
+      ];
 
   const getDialogPaperSx = (fullScreen) => ({
     borderRadius: fullScreen ? 0 : 3,
@@ -222,7 +224,7 @@ export default function ShareExportDialog({ open, onClose, selectedShares, serve
         }}
       >
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="contained" onClick={handleExport}>
+        <Button variant="contained" disabled={!allOptions.length} onClick={handleExport}>
           {t('subscriptions.share.exportDialog.download')}
         </Button>
       </DialogActions>

@@ -153,7 +153,7 @@ func GetTempS(c *gin.Context) {
 		proxyLink := ""
 		enableIncludeAll := false
 		if err := tmplMeta.FindByName(file.Name()); err == nil {
-			if tmplMeta.Category == "clash" || tmplMeta.Category == "surge" {
+			if models.ValidTemplateCategory(tmplMeta.Category) {
 				category = tmplMeta.Category
 			}
 			ruleSource = tmplMeta.RuleSource
@@ -278,7 +278,7 @@ func DelTemp(c *gin.Context) {
 		return
 	}
 
-	if err := services.DeleteTemplateFile(baseTemplateDir, filename, false); err != nil {
+	if err := services.DeleteTemplateFile(baseTemplateDir, filename, true); err != nil {
 		utils.FailWithMsg(c, err.Error())
 		return
 	}

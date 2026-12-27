@@ -6,6 +6,20 @@
 
 The new subscription share management feature replaces the old single Token mode with safer and more flexible share link management.
 
+## Client bindings
+
+Administrators can set platform labels, default delivery, aliases and filename rules in **App Settings → Client management**. Defaults preselect a choice only when adding a binding with the plus button. Access starts when the subscription is saved. Disabling blocks downloads and retains bindings. New installations include 11 entries with Clash Mi disabled. Upgrades preserve custom names, order and switches and skip conflicting presets.
+
+Select **Clients** above the subscription list to open the bindings table and **Subscriptions** to return. Select a subscription name to edit all bindings, a plus to add one or a checkmark to preview it. **Read profile** records one access and summarizes embedded nodes, groups, rules and provider references without fetching providers. Use the actual client for device-limited shares.
+
+- Authorize Clash, Mihomo Core, Clash Verge Rev, FlClash, Clash Mi and OpenClash independently, even when sharing YAML. FlClash previews flag relay groups. Verify compatibility on the device. Stash uses one cross-platform entry by default. Add Stash variants as needed.
+- Surge Mac uses surge (alias surge-mac), Surge iOS uses surge-ios. Each requires its own complete .conf without a managed URL and an HTTPS system domain.
+- Shadowrocket and Quantumult X accept **Nodes only** via a trusted, enabled Sub-Store with the target allowed, or a complete local .conf created in Templates. Conversion sends selected nodes without other client templates or template scripts. Complete profiles are served verbatim. Maintain nodes and resource URLs in the file. Shadowrocket requires [General] and [Rule]. Quantumult X requires [general], server and filter sections (local or remote). Omit Surge managed headers.
+
+Choose a default delivery mode per client. YAML and Stash clients can run a final subMod script once after subscription scripts, with the client ID as argument two. User-Agent matching is off by default. With client=auto, comma-separated keywords must identify exactly one enabled and authorized entry.
+
+Share tokens remain valid. Managed downloads require an explicit bound client or its alias. Switching off binding restores automatic format selection.
+
 ---
 
 ## Core Features

@@ -230,3 +230,58 @@ func TestConnectionUsesChatCompletionsWhenConfigured(t *testing.T) {
 		t.Fatalf("expected completion_tokens=2, got %#v", result.Usage["completion_tokens"])
 	}
 }
+
+func TestChatConnectionRetriesOnlyAfterEmptyLengthLimitedStream(t *testing.T) {
+	for _, tc := range []struct {
+		name, finish string
+		configured   int
+		retry        int
+	}{
+		{"reasoning exceeds probe", "length", 400000, 256},
+		{"respects configured output ceiling", "length", 64, 64},
+		{"no spare budget", "length", 16, 0},
+		{"empty response without truncation", "stop", 400000, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := make(chan int, 3)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload struct {
+					MaxTokens int `json:"max_tokens"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					http.Error(w, "invalid test request", http.StatusBadRequest)
+					return
+				}
+				requests <- payload.MaxTokens
+				w.Header().Set("Content-Type", "text/event-stream")
+				if payload.MaxTokens == 16 {
+					_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"reasoning_content":"thinking"},"finish_reason":"`+tc.finish+`"}]}`+"\n\n")
+				} else {
+					_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}`+"\n\n")
+				}
+				_, _ = io.WriteString(w, "data: [DONE]\n\n")
+			}))
+			defer server.Close()
+			client, err := NewClient(ClientConfig{
+				BaseURL: server.URL + "/v1", APIKey: "sk-test", Model: "reasoning-model",
+				RequestType: RequestTypeChatCompletions, MaxTokens: tc.configured,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := client.TestConnection(context.Background())
+			close(requests)
+			var caps []int
+			for cap := range requests {
+				caps = append(caps, cap)
+			}
+			if tc.retry == 0 {
+				if len(caps) != 1 || caps[0] != 16 || err != errEmptyChatCompletionStream {
+					t.Fatalf("expected one 16-token probe and empty result, got %v, %v", caps, err)
+				}
+			} else if len(caps) != 2 || caps[0] != 16 || caps[1] != tc.retry || err != nil || result.Message != "OK" {
+				t.Fatalf("expected probe and successful retry at %d, got %v, %v, %v", tc.retry, caps, result, err)
+			}
+		})
+	}
+}

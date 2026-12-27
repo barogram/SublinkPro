@@ -1,3 +1,5 @@
+import Box from '@mui/material/Box';
+import ProfileDelivery from './component/ProfileDelivery';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { validDeviceLimit } from './component/DevicePolicyFields';
@@ -116,6 +118,7 @@ export default function SubscriptionList() {
     name: '',
     clash: './template/clash.yaml',
     surge: './template/surge.conf',
+    clientTemplates: null,
     udp: false,
     cert: false,
     replaceServerWithHost: false,
@@ -198,6 +201,7 @@ export default function SubscriptionList() {
   const [allNodeTotal, setAllNodeTotal] = useState(0);
 
   // 预览状态
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewData, setPreviewData] = useState(null);
@@ -517,6 +521,7 @@ export default function SubscriptionList() {
       name: '',
       clash: './template/clash.yaml',
       surge: './template/surge.conf',
+      clientTemplates: null,
       udp: false,
       cert: false,
       replaceServerWithHost: false,
@@ -567,7 +572,7 @@ export default function SubscriptionList() {
     refreshNodeSelector();
   };
 
-  const handleEdit = (sub) => {
+  const handleEdit = (sub, binding = null) => {
     setIsEdit(true);
     setCurrentSub(sub);
     const config = typeof sub.Config === 'string' ? JSON.parse(sub.Config) : sub.Config;
@@ -596,6 +601,10 @@ export default function SubscriptionList() {
       name: sub.Name,
       clash: config?.clash || './template/clash.yaml',
       surge: config?.surge || './template/surge.conf',
+      clientTemplates: binding
+        ? { ...(config?.client_templates ?? {}), ...(binding.default_template ? { [binding.client]: binding.default_template } : {}) }
+        : (config?.client_templates ?? null),
+      focusClient: binding?.client,
       udp: config?.udp || false,
       cert: config?.cert || false,
       replaceServerWithHost: config?.replaceServerWithHost || false,
@@ -676,7 +685,10 @@ export default function SubscriptionList() {
     });
   };
 
+  const submitting = useRef(false);
+  const [savingBinding, setSavingBinding] = useState(false);
   const handleSubmit = async () => {
+    if (submitting.current) return;
     if (!validDeviceLimit(formData.DefaultMaxDevices)) {
       showMessage(t('subscriptions.devices.limitHelp'), 'error');
       return;
@@ -686,9 +698,20 @@ export default function SubscriptionList() {
       return;
     }
 
+    const clientTemplates = formData.clientTemplates;
+    if (clientTemplates && !Object.keys(clientTemplates).length) {
+      showMessage(t('subscriptions.form.basic.clientTemplatesRequired'), 'warning');
+      return;
+    }
+
+    submitting.current = true;
+    setSavingBinding(true);
     try {
       const config = JSON.stringify({
-        clash: formData.clash,
+        clash: clientTemplates
+          ? clientTemplates.clash || clientTemplates.mihomo || clientTemplates.stash || clientTemplates.openclash || ''
+          : formData.clash,
+        client_templates: clientTemplates ?? undefined,
         surge: formData.surge,
         udp: formData.udp,
         cert: formData.cert,
@@ -760,6 +783,9 @@ export default function SubscriptionList() {
         error.message || (isEdit ? t('subscriptions.page.messages.updateFailed') : t('subscriptions.page.messages.addFailed')),
         'error'
       );
+    } finally {
+      submitting.current = false;
+      setSavingBinding(false);
     }
   };
 
@@ -1143,7 +1169,7 @@ export default function SubscriptionList() {
         </>
       }
     >
-      <Stack spacing={1} sx={{ mb: 2 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
         <TextField
           size="small"
           fullWidth={matchDownMd}
@@ -1171,9 +1197,15 @@ export default function SubscriptionList() {
             )
           }}
         />
+        <Box sx={{ flex: 1, display: { xs: 'none', sm: 'block' } }} />
+        <Button variant={deliveryOpen ? 'contained' : 'outlined'} onClick={() => setDeliveryOpen((open) => !open)}>
+          {deliveryOpen ? t('navigation.items.subscriptions') : t('delivery.clients')}
+        </Button>
       </Stack>
 
-      {matchDownMd ? (
+      {deliveryOpen ? (
+        <ProfileDelivery subscriptions={displayedSubscriptions} onEdit={handleEdit} />
+      ) : matchDownMd ? (
         <SubscriptionMobileCard
           subscriptions={displayedSubscriptions}
           page={page}
@@ -1291,6 +1323,7 @@ export default function SubscriptionList() {
         setNamingMode={setNamingMode}
         onClose={() => setDialogOpen(false)}
         onSubmit={handleSubmit}
+        savingBinding={savingBinding}
         onAddNode={handleAddNode}
         onRemoveNode={handleRemoveNode}
         onAddAllVisible={handleAddAllVisible}

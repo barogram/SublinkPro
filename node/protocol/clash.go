@@ -413,8 +413,20 @@ func isValidClashTLSServerName(s string) bool {
 // 输入: 节点链接列表, SQL配置
 // 输出: Clash 配置文件的 YAML 字节流
 func EncodeClash(urls []Urls, config OutputConfig) ([]byte, error) {
-	// 传入urls，解析urls，生成proxys
-	// yamlfile 为模板文件
+	proxys, skipped := clashNodes(urls, config)
+	return decodeClash(proxys, config.Clash, skipped, len(config.ClientTemplates) != 0, config.CustomProxyGroups)
+}
+
+// Only the selected nodes may leave the server for a managed conversion.
+func EncodeClashNodes(urls []Urls, config OutputConfig) ([]byte, error) {
+	proxies, _ := clashNodes(urls, config)
+	if len(proxies) == 0 {
+		return nil, fmt.Errorf("no convertible nodes")
+	}
+	return yaml.Marshal(map[string]any{"proxies": proxies})
+}
+
+func clashNodes(urls []Urls, config OutputConfig) ([]Proxy, map[string]bool) {
 	proxys := make([]Proxy, 0, len(urls))
 	// skipped 记录因 SNI/Servername 非法而被移除的节点名，交给 decodeClash 统一清理代理组和 dialer-proxy 引用
 	skipped := make(map[string]bool)
@@ -447,8 +459,7 @@ func EncodeClash(urls []Urls, config OutputConfig) ([]byte, error) {
 		}
 	}
 
-	// 生成Clash配置文件
-	return decodeClash(proxys, config.Clash, skipped, config.CustomProxyGroups)
+	return proxys, skipped
 }
 
 // DecodeClash 用于解析 Clash 配置文件并合并新节点
@@ -456,12 +467,12 @@ func EncodeClash(urls []Urls, config OutputConfig) ([]byte, error) {
 // yamlfile: 模板文件路径或 URL
 // customGroups: 自定义代理组列表（可选，由链式代理规则生成）
 func DecodeClash(proxys []Proxy, yamlfile string, customGroups ...[]CustomProxyGroup) ([]byte, error) {
-	return decodeClash(proxys, yamlfile, nil, customGroups...)
+	return decodeClash(proxys, yamlfile, nil, false, customGroups...)
 }
 
 // decodeClash 是 DecodeClash 的实现。
 // removed: 调用方已移除的节点名（例如 SNI 非法），与端口范围无法表示的节点一起从代理组和 dialer-proxy 引用中清理。
-func decodeClash(proxys []Proxy, yamlfile string, removed map[string]bool, customGroups ...[]CustomProxyGroup) ([]byte, error) {
+func decodeClash(proxys []Proxy, yamlfile string, removed map[string]bool, managed bool, customGroups ...[]CustomProxyGroup) ([]byte, error) {
 	// 读取 YAML 文件
 	var data []byte
 	var err error
@@ -819,7 +830,12 @@ func decodeClash(proxys []Proxy, yamlfile string, removed map[string]bool, custo
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&document); err != nil {
+	// Bound profiles pin the v1.3.2 map order, including DNS policy precedence.
+	var output any = &document
+	if managed {
+		output = config
+	}
+	if err := enc.Encode(output); err != nil {
 		return nil, err
 	}
 	if err := enc.Close(); err != nil {

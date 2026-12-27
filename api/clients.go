@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"sublink/models"
 	"sublink/node"
 	"sublink/node/protocol"
+	"sublink/services"
 	"sublink/services/substore"
 	"sublink/utils"
 	"sync"
@@ -49,6 +51,8 @@ const (
 
 type preparedClientResponse struct {
 	ClientType       string
+	ProfileTemplate  string
+	Profile          services.ProfileClient
 	Mode             clientResponseMode
 	Subscription     models.Subcription
 	SubName          string
@@ -184,6 +188,10 @@ func prepareClientResponse(c *gin.Context, clientType, token string) (preparedCl
 			utils.Warn("过期分享关联订阅不存在: %d", share.SubscriptionID)
 			return buildSyntheticFallbackResponse(clientType, "订阅不存在"), true
 		}
+		if _, _, managed, _ := clientProfileTemplate(expiredSub.Config, clientType, c.Request.UserAgent()); managed {
+			c.AbortWithStatus(http.StatusForbidden)
+			return preparedClientResponse{}, false
+		}
 		return buildPreparedExpiredShareResponse(expiredSub, clientType, "订阅已过期", share.ID)
 	}
 
@@ -213,11 +221,32 @@ func prepareClientResponse(c *gin.Context, clientType, token string) (preparedCl
 		writeShareAccessError(c, err)
 		return preparedClientResponse{}, false
 	}
+	// Only explicit client selections may use a managed share; do not fall back
+	// to another platform or to a node-only converter.
+	requestedClient := strings.ToLower(strings.TrimSpace(c.Query("client")))
+	template, profile, managed, err := clientProfileTemplate(sub.Config, requestedClient, c.Request.UserAgent())
+	if managed && template == "" && err == nil {
+		c.String(http.StatusBadRequest, "Choose a configured subscription client")
+		return preparedClientResponse{}, false
+	}
+	if err != nil {
+		c.String(http.StatusServiceUnavailable, "Subscription template unavailable")
+		return preparedClientResponse{}, false
+	}
+
+	if managed {
+		clientType = profile.Engine
+		if clientType == "yaml" {
+			clientType = "clash"
+		}
+	}
 	share.RecordAccessAsync()
 	prepared, ok := buildPreparedResponseFromSubscription(sub, clientType, share.ID)
 	if !ok {
 		return preparedClientResponse{}, false
 	}
+	prepared.ProfileTemplate = template
+	prepared.Profile = profile
 	prepared.DeviceLimited = share.MaxDevices > 0
 	return prepared, true
 }
@@ -248,6 +277,21 @@ func resolveSubscriptionClient(c *gin.Context) string {
 }
 
 func dispatchPreparedClientResponse(c *gin.Context, prepared preparedClientResponse) {
+	if prepared.ProfileTemplate != "" {
+		switch prepared.ClientType {
+		case "surge":
+			renderManagedSurgeProfile(c, prepared)
+		case "shadowrocket", "quanx":
+			if prepared.ProfileTemplate == services.NodesOnly {
+				renderPreparedConvertedClient(c, prepared)
+			} else {
+				renderNativeClient(c, prepared)
+			}
+		default:
+			renderPreparedClash(c, prepared)
+		}
+		return
+	}
 	switch prepared.ClientType {
 	case "clash", "mihomo":
 		renderPreparedClash(c, prepared)
@@ -358,7 +402,7 @@ func writeSyntheticTemplateFile(pattern, content string) (string, error) {
 func buildPreparedResponseFromSubscription(sub models.Subcription, clientType string, shareID int) (preparedClientResponse, bool) {
 	preparedSub := sub
 	materializeClientType := clientType
-	if substore.IsSupportedTarget(clientType) || clientType == "mihomo" {
+	if substore.IsSupportedTarget(clientType) || clientType == "mihomo" || clientType == "openclash" {
 		materializeClientType = "clash"
 	}
 	if err := preparedSub.GetSub(materializeClientType); err != nil {
@@ -641,11 +685,25 @@ func renderPreparedClash(c *gin.Context, prepared preparedClientResponse) {
 	resolved := bridge.Resolved
 	subName := resolved.SubName
 	filename := fmt.Sprintf("%s.yaml", subName)
-	encodedFilename := url.QueryEscape(filename)
-	c.Writer.Header().Set("Content-Disposition", "inline; filename*=utf-8''"+encodedFilename)
-	c.Writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if prepared.ProfileTemplate != "" {
+		filename = prepared.Profile.DownloadName(prepared.ProfileTemplate, subName)
+		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filename}))
+		c.Header("Content-Type", "application/yaml; charset=utf-8")
+	} else {
+		encodedFilename := url.QueryEscape(filename)
+		c.Header("Content-Disposition", "inline; filename*=utf-8''"+encodedFilename)
+		c.Header("Content-Type", "text/plain; charset=utf-8")
+	}
 	if !shouldWriteBody {
 		return
+	}
+	if prepared.ProfileTemplate != "" && prepared.ClientType == "stash" {
+		normalized, err := normalizeStashProfile(bridge.Body)
+		if err != nil {
+			c.String(http.StatusInternalServerError, "Could not render the Stash profile")
+			return
+		}
+		bridge.Body = normalized
 	}
 	// 脚本和 Sub-Store 共用原始中间 YAML，只在原生订阅写响应时还原国旗。
 	writeSubscriptionContent(c, readableClashYAML(bridge.Body))
@@ -755,7 +813,7 @@ func buildPreparedMihomoYAML(c *gin.Context, prepared preparedClientResponse) (m
 	dialerPlan := buildClashDialerPlan(sub.Nodes, chainRules, nodeNameMap)
 	customGroups := dialerPlan.groups
 
-	preserveClashExtra := prepared.ClientType == "clash" || prepared.ClientType == "mihomo"
+	preserveClashExtra := prepared.ProfileTemplate != "" || prepared.ClientType == "clash" || prepared.ClientType == "mihomo"
 	for idx, v := range sub.Nodes {
 		// 计算 dialer-proxy（链式代理规则）
 		// 优先级：中间节点映射 > 目标节点映射 > 节点自身设置
@@ -824,6 +882,10 @@ func buildPreparedMihomoYAML(c *gin.Context, prepared preparedClientResponse) (m
 		return mihomoBridgeOutput{}, false, false
 	}
 
+	if prepared.ProfileTemplate != "" {
+		configs.Clash = prepared.ProfileTemplate
+	}
+
 	// 如果启用 Host 替换，填充 HostMap
 	if configs.ReplaceServerWithHost {
 		configs.HostMap = models.GetHostMap()
@@ -848,20 +910,49 @@ func buildPreparedMihomoYAML(c *gin.Context, prepared preparedClientResponse) (m
 		}
 	}
 
+	if prepared.ProfileTemplate == services.NodesOnly {
+		data, err := protocol.EncodeClashNodes(urls, configs)
+		if err != nil {
+			c.String(http.StatusBadGateway, "Could not prepare subscription nodes")
+			return mihomoBridgeOutput{}, false, false
+		}
+		return mihomoBridgeOutput{Body: data, Resolved: resolved}, true, true
+	}
 	DecodeClash, err := protocol.EncodeClash(urls, configs)
 	if err != nil {
+		if prepared.ProfileTemplate != "" {
+			c.String(http.StatusBadGateway, "Could not render the subscription profile")
+			return mihomoBridgeOutput{}, false, false
+		}
 		c.String(http.StatusBadGateway, "%s", err)
 		return mihomoBridgeOutput{}, false, false
 	}
 	// 执行脚本
 	modified := false
 	for _, script := range sub.ScriptsWithSort {
+		if prepared.Profile.ScriptID > 0 && script.ID == prepared.Profile.ScriptID {
+			continue
+		}
 		res, err := utils.RunScript(script.Content, string(DecodeClash), "clash")
 		if err != nil {
 			utils.Error("Script execution failed: %v", err)
 			continue
 		}
 		DecodeClash = []byte(res)
+		modified = true
+	}
+	if prepared.Profile.ScriptID > 0 {
+		script, err := models.GetScriptByID(prepared.Profile.ScriptID)
+		if err != nil {
+			c.String(http.StatusServiceUnavailable, "Client script unavailable")
+			return mihomoBridgeOutput{}, false, false
+		}
+		output, err := utils.RunScript(script.Content, string(DecodeClash), prepared.Profile.ID)
+		if err != nil || strings.TrimSpace(output) == "" {
+			c.String(http.StatusBadGateway, "Client script failed")
+			return mihomoBridgeOutput{}, false, false
+		}
+		DecodeClash = []byte(output)
 		modified = true
 	}
 	if modified {
@@ -879,6 +970,9 @@ func renderPreparedConvertedClient(c *gin.Context, prepared preparedClientRespon
 		return
 	}
 	filename := fmt.Sprintf("%s.%s", bridge.Resolved.SubName, extensionForConvertedClient(prepared.ClientType))
+	if prepared.ProfileTemplate == services.NodesOnly {
+		filename = prepared.Profile.DownloadName(prepared.Profile.ID+".txt", prepared.SubName)
+	}
 	c.Writer.Header().Set("Content-Disposition", "inline; filename*=utf-8''"+url.QueryEscape(filename))
 	if !shouldWriteBody {
 		return
@@ -891,7 +985,7 @@ func renderPreparedConvertedClient(c *gin.Context, prepared preparedClientRespon
 	}
 	converted, err := client.Convert(c.Request.Context(), string(bridge.Body), prepared.ClientType)
 	if err != nil {
-		c.String(http.StatusBadGateway, "Sub-Store conversion failed: %s", err.Error())
+		c.String(http.StatusBadGateway, "Sub-Store conversion failed")
 		return
 	}
 	switch prepared.ClientType {

@@ -24,6 +24,7 @@ SublinkPro supports several configuration methods. Priority from highest to lowe
 
 | Environment variable | Description | Default |
 |----------|---------------------------------|-------------------------------------|
+| `SUBLINK_SEED_DEFAULT_TEMPLATES` | Seed the sample templates on startup. Set to 0 to keep only local templates. | 1 |
 | `SUBLINK_PORT` | Service port | 8000 |
 | `SUBLINK_DSN` | Database DSN, supports sqlite/mysql/postgres | SQLite by default: `sqlite://./db/sublink.db` |
 | `SUBLINK_DB_PATH` | Local data directory and default SQLite database directory | ./db |

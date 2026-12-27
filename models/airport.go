@@ -330,16 +330,21 @@ func (a *Airport) Del() error {
 
 // UpdateRunTime 更新运行时间 (Write-Through)
 func (a *Airport) UpdateRunTime(lastRun, nextRun *time.Time) error {
-	err := database.DB.Model(a).Select("LastRunTime", "NextRunTime").Updates(map[string]any{
-		"LastRunTime": lastRun,
-		"NextRunTime": nextRun,
-	}).Error
+	// Adding or rescheduling a cron entry supplies no import time. Leave the
+	// previous result untouched, including when a newer import ran concurrently.
+	fields := map[string]any{"NextRunTime": nextRun}
+	if lastRun != nil {
+		fields["LastRunTime"] = lastRun
+	}
+	err := database.DB.Model(a).Updates(fields).Error
 	if err != nil {
 		return err
 	}
 	// 更新缓存
 	if cached, ok := airportCache.Get(a.ID); ok {
-		cached.LastRunTime = lastRun
+		if lastRun != nil {
+			cached.LastRunTime = lastRun
+		}
 		cached.NextRunTime = nextRun
 		airportCache.Set(a.ID, cached)
 	}

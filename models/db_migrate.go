@@ -255,6 +255,8 @@ func baseTables() []baseTable {
 		{name: "GroupAirportSort", model: &GroupAirportSort{}},
 		{name: "NodeCheckProfile", model: &NodeCheckProfile{}},
 		{name: "NodeCheckJob", model: &NodeCheckJob{}},
+		{name: "ProbeAgent", model: &ProbeAgent{}},
+		{name: "ProbePolicy", model: &ProbePolicy{}},
 		{name: "CountryRule", model: &CountryRule{}},
 		{name: "RuleProvider", model: &RuleProvider{}},
 	}

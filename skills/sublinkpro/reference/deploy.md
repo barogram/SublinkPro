@@ -198,6 +198,7 @@ file: `config.example.yaml` in the repo root — point power users there.
 
 | Env var | Default | Meaning |
 |---|---|---|
+| `SUBLINK_SEED_DEFAULT_TEMPLATES` | `1` | Set to 0 to skip sample template seeding. |
 | `SUBLINK_PORT` | `8000` | Web UI + API port (in-container). |
 | `SUBLINK_DSN` | _(SQLite with WAL)_ | Database connection. If no DSN is configured, SublinkPro enables WAL on `sublink.db` in the local data directory. |
 | `SUBLINK_DB_PATH` | `./db` | Local data dir (config, SQLite, GeoIP). |

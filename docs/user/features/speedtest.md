@@ -148,3 +148,19 @@ Speed (MB/s) = actual downloaded bytes ÷ 1024 ÷ 1024 ÷ actual elapsed time, s
 
 > [!WARNING]
 > **Traffic consumption warning**: Each speed test consumes real bandwidth. 100 nodes × 5MB test file = up to 500MB traffic. Slow nodes consume less, but fast nodes may download the full file.
+
+## Standalone slprobe worker
+
+On the enhanced branch, run `go build -o slprobe ./cmd/slprobe`. The worker reads one JSON array from a trusted scheduler on stdin and writes results in input order on stdout. Each entry needs a unique positive integer `ID` and a node `Link`. Keep credential-bearing inputs out of command arguments, logs and public endpoints.
+
+By default, up to four nodes request HTTPS 204 through the proxy including the handshake. A non-204 Cloudflare response triggers a Google check. Set `Alternate: true` to use Google directly next time. Use `Download: true` for a separate download of up to 512 KiB measured in Mbps including the handshake, or supply a `Providers` array for selected unlock checks. These two modes are mutually exclusive and limited to two concurrent nodes.
+
+The worker has no listener and does not write to the application database. The scheduler owns authentication, network isolation, freshness checks, download budgets and deduplication. Disable overlapping native jobs when switching to external scheduling.
+
+### Switching agents in the enhanced build
+
+1. Under App settings → Detection agents, register a separate token for each trusted machine. The server stores only its digest. Copy it before closing the dialog.
+2. Set `SLPROBE_URL` to the controller HTTPS base URL and `SLPROBE_TOKEN` to the device token, then run `slprobe`. HTTP requires a numeric loopback address and a local controller or tunnel. Protect the environment with a service manager and run one process per token. Without the URL the binary retains one-shot stdin mode.
+3. Select an online agent and save. Detection Center also links here. This global selection applies to manual and scheduled native speed-test tasks. Scope and schedules remain unchanged. Switch after the current batch completes and revoke the old token after switching.
+4. Remote checks use fixed HTTPS targets. Set a 2–30 second latency timeout and 1–12 concurrent checks. Remote downloads default to off. Enabling downloads reserves a shared 48-hour cooldown per batch with up to two simultaneous 512 KiB samples and a 15-second timeout. Disabled or cooling downloads skip the entire download task. Keep a separate latency job. IP, quality and initial unlock checks run on the controller. Optional supplemental checks require agent connectivity and errors from every requested provider on the controller.
+5. A 60-second heartbeat lapse marks a device offline. There is no automatic fallback to the controller. Remote batches support up to 1000 nodes without front proxies. Isolate trusted workers because they receive node credentials. External timers and SSH adapters are separate. Review their schedules and last download timestamps before migration.

@@ -17,7 +17,7 @@ import (
 type Template struct {
 	ID               int       `gorm:"primaryKey;autoIncrement" json:"id"`
 	Name             string    `gorm:"size:191;uniqueIndex" json:"name"`      // 文件名
-	Category         string    `gorm:"default:'clash'" json:"category"`       // clash / surge
+	Category         string    `gorm:"default:'clash'" json:"category"`       // clash / surge / shadowrocket / quanx
 	RuleSource       string    `gorm:"type:text" json:"ruleSource"`           // 远程规则配置地址
 	UseProxy         bool      `gorm:"default:false" json:"useProxy"`         // 是否使用代理下载远程规则
 	ProxyLink        string    `gorm:"type:text" json:"proxyLink"`            // 代理节点链接
@@ -31,6 +31,10 @@ var templateCache *cache.MapCache[int, Template]
 
 func init() {
 	templateCache = cache.NewMapCache(func(t Template) int { return t.ID })
+}
+
+func ValidTemplateCategory(category string) bool {
+	return category == "clash" || category == "surge" || category == "shadowrocket" || category == "quanx"
 }
 
 // InferTemplateCategory 根据文件名推断模板类别
@@ -169,7 +173,7 @@ func MigrateTemplatesFromFiles(templateDir string) error {
 		var existing Template
 		err := database.DB.Where("name = ?", fileName).First(&existing).Error
 		if err == nil {
-			if existing.Category == "" || (existing.Category != "clash" && existing.Category != "surge") {
+			if !ValidTemplateCategory(existing.Category) {
 				existing.Category = category
 				if err := database.DB.Model(&existing).Update("category", category).Error; err != nil {
 					utils.Error("修复模板类别失败 %s: %v", fileName, err)

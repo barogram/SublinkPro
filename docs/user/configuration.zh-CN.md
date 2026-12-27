@@ -24,6 +24,7 @@ SublinkPro 支持多种配置方式，优先级从高到低为：
 
 | 环境变量 | 说明                              | 默认值                                 |
 |----------|---------------------------------|-------------------------------------|
+| `SUBLINK_SEED_DEFAULT_TEMPLATES` | 启动时补充示例模板。设为 0 仅使用本地模板。 | 1 |
 | `SUBLINK_PORT` | 服务端口                            | 8000                                |
 | `SUBLINK_DSN` | 数据库 DSN（支持 sqlite/mysql/postgres） | 默认使用 SQLite：`sqlite://./db/sublink.db` |
 | `SUBLINK_DB_PATH` | 本地数据目录 / SQLite 默认数据库目录        | ./db                                |

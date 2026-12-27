@@ -21,7 +21,7 @@ const templateStagingPrefix = ".sublink-template-"
 var (
 	ErrInvalidTemplateName = errors.New("模板文件名或类型无效")
 	ErrTemplateExists      = errors.New("模板文件已存在")
-	ErrTemplateInUse       = errors.New("模板正在被订阅使用")
+	ErrTemplateInUse       = errors.New("模板已被订阅或客户端引用")
 	templateFilesMu        sync.RWMutex
 )
 
@@ -96,6 +96,14 @@ func ReadTemplateFile(dir, name string, maxBytes int64) (string, error) {
 func SaveTemplateFile(dir, oldName, name, content, category string, rules *TemplateRuleSettings) error {
 	templateFilesMu.Lock()
 	defer templateFilesMu.Unlock()
+	if category == "quanx" || category == "shadowrocket" {
+		if !strings.EqualFold(filepath.Ext(name), ".conf") || (rules != nil && rules.Source != "") {
+			return ErrInvalidTemplateName
+		}
+		if err := ValidateNativeProfile(category, content); err != nil {
+			return err
+		}
+	}
 	if category == "" {
 		category = "clash"
 	}
@@ -105,6 +113,11 @@ func SaveTemplateFile(dir, oldName, name, content, category string, rules *Templ
 	target, err := TemplateFilePath(dir, name)
 	if err != nil {
 		return err
+	}
+	if oldName != "" && oldName != name {
+		if err := checkTemplateUnused(oldName); err != nil {
+			return err
+		}
 	}
 	if oldName != name {
 		if _, err := os.Lstat(target); err == nil {
@@ -182,12 +195,8 @@ func DeleteTemplateFile(dir, name string, rejectInUse bool) error {
 		return err
 	}
 	if rejectInUse {
-		items, err := GetTemplateUsageSubscriptions(name)
-		if err != nil {
+		if err := checkTemplateUnused(name); err != nil {
 			return err
-		}
-		if len(items) > 0 {
-			return ErrTemplateInUse
 		}
 	}
 	var metadata models.Template

@@ -1,0 +1,111 @@
+name: Release enhanced
+
+on:
+  push:
+    branches: [enhanced]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: v1.3.3-enhanced.${{ github.run_number }}
+
+jobs:
+  verify:
+    if: github.repository == 'barogram/SublinkPro' && github.ref == 'refs/heads/enhanced'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check frontend and build embedded dashboard
+        working-directory: webs
+        run: |
+          corepack enable
+          yarn install --immutable
+          yarn run lint
+          find src -name '*.test.mjs' -print0 | xargs -0 node --test
+          yarn run build
+      - name: Check backend
+        run: go test ./...
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dashboard
+          path: webs/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        target: [linux-amd64, linux-arm64, darwin-arm64]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          name: dashboard
+          path: static/
+      - name: Build controller and worker
+        env:
+          TARGET: ${{ matrix.target }}
+          CGO_ENABLED: '0'
+        run: |
+          export GOOS="${TARGET%-*}" GOARCH="${TARGET#*-}"
+          printf '%s\n' "$RELEASE_TAG" > VERSION
+          go build -trimpath -tags=prod -ldflags="-s -w" -o "dist/sublinkPro-$TARGET" .
+          go build -trimpath -ldflags="-s -w" -o "dist/slprobe-$TARGET" ./cmd/slprobe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binaries-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binaries-*
+          merge-multiple: true
+          path: dist/
+      - name: Publish verified binaries to the fork
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for target in linux-amd64 linux-arm64 darwin-arm64; do
+            test -s "sublinkPro-$target"
+            test -s "slprobe-$target"
+          done
+          sha256sum sublinkPro-* slprobe-* > SHA256SUMS
+          if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$GITHUB_SHA"
+            echo "Already published $RELEASE_TAG"
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "SublinkPro $RELEASE_TAG" --generate-notes \
+            --notes "增强版包含管理后台和独立检测端。下载对应系统的 sublinkPro 和可选的 slprobe，用 SHA256SUMS 校验。升级前备份数据库和模板，核对 Mihomo 独立绑定。外部检测计划需单独迁移，避免重复测速。源码版本 $GITHUB_SHA。" \
+            SHA256SUMS sublinkPro-* slprobe-*

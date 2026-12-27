@@ -13,3 +13,13 @@ test('settings shortcuts resolve existing destinations and ignore unknown target
   assert.equal(getSettingsTab('unknown', true), undefined);
   assert.equal(getSettingsTab(undefined, true), undefined);
 });
+
+test('client administration is only available to administrators', () => {
+  assert.equal(getSettingsTab('clients', true), 10);
+  assert.equal(getSettingsTab('clients', false), undefined);
+});
+
+test('probe management requires an administrator', () => {
+  assert.equal(getSettingsTab('probes', true), 11);
+  assert.equal(getSettingsTab('probes', false), undefined);
+});

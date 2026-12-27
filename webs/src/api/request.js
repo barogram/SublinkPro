@@ -89,3 +89,20 @@ request.interceptors.response.use(
 );
 
 export default request;
+
+// The public download route must never receive the dashboard bearer token.
+export async function readClientProfile(token, client, signal) {
+  const params = new URLSearchParams({ token, client });
+  const res = await fetch('/c/?' + params, {
+    signal,
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer'
+  });
+  if (!res.ok || !res.headers.has('Content-Disposition')) throw new Error('Profile unavailable');
+  const disposition = res.headers.get('Content-Disposition');
+  const encoded = disposition.match(/filename\*=utf-8''([^;]+)/i);
+  const filename = encoded ? decodeURIComponent(encoded[1].replace(/\+/g, '%20')) : disposition.match(/filename="?([^";]+)/i)?.[1];
+  return { filename, text: await res.text(), split: res.headers.get('X-Airport-Mode') === 'split' };
+}

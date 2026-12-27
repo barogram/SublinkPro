@@ -27,6 +27,26 @@ func buildTemplateMatchValues(filename string) map[string]struct{} {
 	return matchValues
 }
 
+func checkTemplateUnused(name string) error {
+	items, err := GetTemplateUsageSubscriptions(name)
+	if err != nil {
+		return err
+	}
+	if len(items) != 0 {
+		return ErrTemplateInUse
+	}
+	clients, err := ProfileClients()
+	if err != nil {
+		return err
+	}
+	for _, v := range clients {
+		if v.DefaultTemplate == "./template/"+name {
+			return ErrTemplateInUse
+		}
+	}
+	return nil
+}
+
 // GetTemplateUsageSubscriptions lists subscriptions referencing the template.
 func GetTemplateUsageSubscriptions(filename string) ([]string, error) {
 	var subs []models.Subcription
@@ -39,8 +59,9 @@ func GetTemplateUsageSubscriptions(filename string) ([]string, error) {
 
 	for _, sub := range subs {
 		var config struct {
-			Clash string `json:"clash"`
-			Surge string `json:"surge"`
+			ClientTemplates map[string]string `json:"client_templates"`
+			Clash           string            `json:"clash"`
+			Surge           string            `json:"surge"`
 		}
 
 		if sub.Config != "" {
@@ -57,6 +78,13 @@ func GetTemplateUsageSubscriptions(filename string) ([]string, error) {
 		}
 		if _, ok := matchValues[surgeValue]; ok {
 			usedBy = append(usedBy, sub.Name)
+			continue
+		}
+		for _, path := range config.ClientTemplates {
+			if _, ok := matchValues[normalizeTemplateUsageValue(path)]; ok {
+				usedBy = append(usedBy, sub.Name)
+				break
+			}
 		}
 	}
 

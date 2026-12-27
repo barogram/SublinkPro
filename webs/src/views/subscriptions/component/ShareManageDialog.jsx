@@ -1,3 +1,4 @@
+import { useProfileClients } from 'api/profileClients';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import Dialog from '@mui/material/Dialog';
@@ -58,6 +59,7 @@ import ConfirmDialog from './ConfirmDialog';
 import ShareBatchCreateDialog from './ShareBatchCreateDialog';
 import ShareBatchUpdateDialog from './ShareBatchUpdateDialog';
 import ShareExportDialog from './ShareExportDialog';
+import { getProfileClients } from './clientProfiles';
 import DevicePolicyFields, { validDeviceLimit } from './DevicePolicyFields';
 import ShareDevicesDialog from './ShareDevicesDialog';
 import { buildShareUpdateData, buildShareBatchUpdates, resolveSelectedShares, runShareBatchUpdates } from './shareBatchUpdate';
@@ -856,19 +858,26 @@ export default function ShareManageDialog({ open, subscription, onClose, onCopy,
     );
   };
 
+  const { data: clientList } = useProfileClients();
+  const profileClients = useMemo(() => getProfileClients(subscription?.Config, clientList), [subscription?.Config, clientList]);
   const visibleClientLinks = useMemo(() => {
+    if (profileClients) return profileClients;
     const allowedTargets = new Set(subStoreTargets);
     return [...NATIVE_CLIENT_LINKS, ...EXPANDED_CLIENT_LINKS.filter((item) => allowedTargets.has(item.client))];
-  }, [subStoreTargets]);
+  }, [profileClients, subStoreTargets]);
 
   const detailClientUrls = detailShare
     ? visibleClientLinks.reduce(
         (urls, item) => ({
           ...urls,
-          [t(`subscriptions.share.clients.${item.key}`)]: `${getServerUrl()}/c/?token=${detailShare.token}&client=${item.client}`
+          [item.name ?? t(`subscriptions.share.clients.${item.key}`)]:
+            `${getServerUrl()}/c/?token=${detailShare.token}&client=${item.client}`
         }),
         {
-          [t('subscriptions.share.clients.auto')]: `${getServerUrl()}/c/?token=${detailShare.token}`
+          ...(profileClients?.some((item) => item.agent_keywords?.length) && {
+            [t('subscriptions.share.clients.auto')]: getServerUrl() + '/c/?token=' + detailShare.token + '&client=auto'
+          }),
+          ...(!profileClients && { [t('subscriptions.share.clients.auto')]: `${getServerUrl()}/c/?token=${detailShare.token}` })
         }
       )
     : {};
@@ -1313,6 +1322,7 @@ export default function ShareManageDialog({ open, subscription, onClose, onCopy,
         selectedShares={shares.filter((s) => selectedShares.includes(s.id))}
         serverUrl={getServerUrl()}
         subStoreTargets={subStoreTargets}
+        profileClients={profileClients}
       />
     </>
   );

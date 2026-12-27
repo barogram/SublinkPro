@@ -17,7 +17,7 @@ func setupNodeCheckJobTest(t *testing.T) models.NodeCheckProfile {
 	t.Helper()
 	oldDB, oldDialect, oldInitialized := database.DB, database.Dialect, database.IsInitialized
 	db := testutil.OpenMemoryDB(t, "node_check_job")
-	if err := db.AutoMigrate(&models.Node{}, &models.NodeCheckProfile{}, &models.NodeCheckJob{}, &models.Airport{}); err != nil {
+	if err := db.AutoMigrate(&models.Node{}, &models.NodeCheckProfile{}, &models.NodeCheckJob{}, &models.Airport{}, &models.ProbeAgent{}, &models.ProbePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	database.DB, database.Dialect, database.IsInitialized = db, database.DialectSQLite, true

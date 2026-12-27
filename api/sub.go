@@ -158,6 +158,12 @@ func SubAdd(c *gin.Context) {
 	}
 	name := c.PostForm("name")
 	config := c.PostForm("config")
+	if config != "" {
+		if err := validateClientProfileConfig(config); err != nil {
+			utils.FailWithMsg(c, err.Error())
+			return
+		}
+	}
 	nodeIds := c.PostForm("nodeIds") // 改为接收节点ID列表
 	groups := c.PostForm("groups")   // 新增：分组列表
 	airports := c.PostForm("airports")
@@ -310,6 +316,12 @@ func SubUpdate(c *gin.Context) {
 	name := c.PostForm("name")
 	oldname := c.PostForm("oldname")
 	config := c.PostForm("config")
+	if config != "" {
+		if err := validateClientProfileConfig(config); err != nil {
+			utils.FailWithMsg(c, err.Error())
+			return
+		}
+	}
 	nodeIds := c.PostForm("nodeIds") // 改为接收节点ID列表
 	groups := c.PostForm("groups")   // 新增：分组列表
 	airports := c.PostForm("airports")

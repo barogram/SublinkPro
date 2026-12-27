@@ -261,7 +261,7 @@ func MihomoDelayTest(
 
 	// 延迟测试成功后，如果需要检测落地IP
 	if detectLandingIP {
-		landingIP = fetchLandingIPWithAdapter(proxyAdapter, landingIPUrl)
+		landingIP = FetchLandingIPWithAdapter(proxyAdapter, landingIPUrl)
 	}
 
 	// 延迟测试成功后，如果需要检测 IP 质量
@@ -489,7 +489,7 @@ CalculateSpeed:
 
 	// 速度测试成功后，如果需要检测落地IP
 	if detectLandingIP && speed > 0 {
-		landingIP = fetchLandingIPWithAdapter(proxyAdapter, landingIPUrl)
+		landingIP = FetchLandingIPWithAdapter(proxyAdapter, landingIPUrl)
 	}
 
 	if detectQuality && speed > 0 {
@@ -499,9 +499,9 @@ CalculateSpeed:
 	return speed, latency, totalRead, landingIP, quality, nil
 }
 
-// fetchLandingIPWithAdapter 使用已有adapter获取落地IP（内部辅助函数）
+// FetchLandingIPWithAdapter 使用已有adapter获取落地IP
 // 固定1秒超时，失败静默返回空字符串不影响主流程
-func fetchLandingIPWithAdapter(proxyAdapter constant.Proxy, ipUrl string) string {
+func FetchLandingIPWithAdapter(proxyAdapter constant.Proxy, ipUrl string) string {
 	// Recover from any panics
 	defer func() {
 		if r := recover(); r != nil {

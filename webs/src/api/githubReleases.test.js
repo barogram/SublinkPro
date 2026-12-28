@@ -18,9 +18,29 @@ const release = (tag_name, day, extra = {}) => ({
 });
 
 test('stable and preview builds select their release sources', () => {
+  assert.equal(GITHUB_RELEASES_API, 'https://api.github.com/repos/barogram/SublinkPro/releases');
   assert.equal(getVersionSource('v1.3.0'), `${GITHUB_RELEASES_API}/latest`);
   assert.equal(getVersionSource('pre-261124171211'), GITHUB_RELEASES_API);
   assert.equal(getVersionSource('4a211cb'), null);
+});
+
+test('enhanced versions compare the numbered enhanced release from the fork', () => {
+  const current = 'v1.3.3-enhanced.3';
+  assert.equal(getVersionChannel(current), 'enhanced');
+  assert.equal(getVersionSource(current), GITHUB_RELEASES_API);
+
+  const releases = [
+    release('v1.3.0', 25),
+    release('v1.3.3-enhanced.3', 24),
+    release('v1.3.3-enhanced.10', 22),
+    release('v1.3.3-enhanced.99', 21, { prerelease: true }),
+    release('v1.3.3-enhanced.98', 20, { draft: true })
+  ];
+  assert.deepEqual(getVersionUpdate(current, releases), { latestVersion: 'v1.3.3-enhanced.10', hasUpdate: true });
+  assert.equal(getVersionUpdate('v1.3.3-enhanced.10', releases).hasUpdate, false);
+  assert.equal(getVersionUpdate('v1.3.3-enhanced.11', releases).hasUpdate, false);
+  assert.equal(getVersionUpdate(current, [release('v1.3.0', 25)]), null);
+  assert.equal(getVersionUpdate(current, [release('v1.3.3-enhanced.99', 21, { prerelease: true })]), null);
 });
 
 test('stable compares numeric versions and ignores prereleases', () => {

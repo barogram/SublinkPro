@@ -6,6 +6,7 @@
 
 ## 安装与运维
 
+- [增强版 Fork 安装、升级与回退](enhanced-install.zh-CN.md)
 - [安装、更新和卸载](installation.zh-CN.md)
 - [实例配置](configuration.zh-CN.md)
 - [实例安全与应急恢复](security-guidelines.zh-CN.md)

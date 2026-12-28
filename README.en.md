@@ -39,6 +39,17 @@
 
 [简体中文](README.md) | English
 
+> [!IMPORTANT]
+> **This is the enhanced SublinkPro fork (`barogram/SublinkPro`)**. Its default branch is `enhanced`, and it periodically synchronizes with upstream [ZeroDeng01/sublinkPro](https://github.com/ZeroDeng01/sublinkPro).
+>
+> - First install, upgrades, rollback, and upstream migration: start with the **[Enhanced Fork Installation and Upgrades guide](docs/user/enhanced-install.md)** ([简体中文](docs/user/enhanced-install.zh-CN.md)).
+> - Enhanced images are published to GHCR: `ghcr.io/barogram/sublinkpro:<tag>`, with the optional probe worker at `ghcr.io/barogram/slprobe:<tag>` (`linux/amd64`, `linux/arm64`). The currently pinned version is `v1.3.3-enhanced.3`.
+> - Public releases are triggered only by immutable tags `v*-enhanced.<N>`; branch and pull request pushes only verify. `latest` is a convenience alias only. Pin a tag or the `@sha256:...` digest from the release notes for fixed versions and rollback.
+> - Linux binary installer: `sudo sh install-enhanced.sh --version v1.3.3-enhanced.3`.
+> - The enhanced fork database is incompatible with upstream. Do not mix or overwrite databases. This project is based on upstream SublinkPro and its open-source predecessors, remains under the MIT license, and preserves the original attribution and acknowledgements.
+>
+> The upstream README introduction, feature list, documentation links, and original install instructions are preserved below. Enhanced users should follow the guide above first.
+
 ---
 
 ## 📖 Project Overview
@@ -101,6 +112,9 @@ In this single-node test, the IP was classified as a **native residential IP** w
 ---
 
 ## 🚀 Quick Start
+
+> [!NOTE]
+> The quick start below describes upstream releases and is preserved for reference. For the enhanced fork, use the [Enhanced Fork Installation and Upgrades guide](docs/user/enhanced-install.md), `ghcr.io/barogram/sublinkpro` with a pinned tag/digest, or `install-enhanced.sh`.
 
 ### Docker Compose, recommended
 

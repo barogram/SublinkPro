@@ -29,6 +29,7 @@ SublinkPro supports several configuration methods. Priority from highest to lowe
 | `SUBLINK_DSN` | Database DSN, supports sqlite/mysql/postgres | SQLite by default: `sqlite://./db/sublink.db` |
 | `SUBLINK_DB_PATH` | Local data directory and default SQLite database directory | ./db |
 | `SUBLINK_BACKUP_PATH` | Local system backup directory | `backups/` alongside the effective data directory |
+| `SUBLINK_RESTORE_MODE` | Environment variable only. Set to `1` for offline restore/recovery mode when startup is blocked or a backup must be restored. Remove it and restart normally afterward. See [System Backup](features/backup.md). | - |
 | `SUBLINK_LOG_PATH` | Log directory | ./logs |
 | `SUBLINK_JWT_SECRET` | JWT signing secret | Generated automatically |
 | `SUBLINK_API_ENCRYPTION_KEY` | API encryption key | Generated automatically |
@@ -50,6 +51,8 @@ SublinkPro supports several configuration methods. Priority from highest to lowe
 | `SUBLINK_WEBAUTHN_RP_ORIGINS` | Optional comma-separated list of allowed WebAuthn Passkey origins (e.g., `https://sub.example.com`) | Auto-derived from incoming HTTPS request |
 | `SUBLINK_DEMO_MODE` | Enable demo mode, memory database and some sensitive operations disabled | false |
 | `SUBLINK_FEATURE` | Experimental feature flags | Reserved experimental flags, comma separated. Node preview is now stable and no longer needs configuration |
+
+Use `SUBLINK_RESTORE_MODE=1` only for temporary offline recovery, do not leave it enabled. Remove the variable and restart normally after recovery or once normal startup works again. See [System Backup](features/backup.md) for restore steps, backup scope, and limits.
 
 ---
 

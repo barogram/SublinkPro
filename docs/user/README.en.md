@@ -6,6 +6,7 @@
 
 ## Install and operate
 
+- [Enhanced fork installation, upgrades, and rollback](enhanced-install.md)
 - [Install, update, or uninstall](installation.md)
 - [Configure the instance](configuration.md)
 - [Secure and recover an instance](security-guidelines.md)

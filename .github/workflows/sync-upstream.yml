@@ -9,36 +9,190 @@ permissions:
   contents: write
 
 concurrency:
-  group: sync-fork-main
+  group: sync-upstream-enhanced
   cancel-in-progress: false
 
 jobs:
   sync:
-    if: github.repository == 'barogram/SublinkPro' && github.ref == 'refs/heads/main'
+    if: github.repository == 'barogram/SublinkPro'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out enhanced
+        uses: actions/checkout@v7
         with:
-          ref: main
+          ref: enhanced
           fetch-depth: 0
+          persist-credentials: true
           token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
-      - name: Merge upstream without overwriting fork changes
+      - name: Configure git identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Sync fork main from upstream
+        id: sync_main
         shell: bash
         run: |
           set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          {
+            echo "## Upstream sync"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
           git fetch --no-tags https://github.com/ZeroDeng01/sublinkPro.git refs/heads/main
           upstream=$(git rev-parse FETCH_HEAD)
+          git fetch origin refs/heads/main:refs/remotes/origin/main
+          git checkout -B main refs/remotes/origin/main
+
           if git merge-base --is-ancestor "$upstream" HEAD; then
-            echo "Already includes $upstream" >> "$GITHUB_STEP_SUMMARY"
+            echo "Fork \`main\` already includes upstream \`$upstream\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            if ! git merge --no-ff -m "chore: sync upstream main $upstream [skip ci]" "$upstream"; then
+              echo "### Conflict while merging upstream into fork main" >> "$GITHUB_STEP_SUMMARY"
+              git diff --name-only --diff-filter=U | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+              git merge --abort
+              exit 1
+            fi
+            if ! push_output=$(git push origin HEAD:refs/heads/main 2>&1); then
+              {
+                echo "### Failed to push fork main"
+                echo "Configure \`secrets.UPSTREAM_SYNC_TOKEN\` with contents and workflow write permissions if upstream changed \`.github/workflows\`."
+                printf '%s\n' "$push_output" | sed -E 's/(gh[pousr]_|github_pat_)[A-Za-z0-9_]+/[redacted]/g' | tail -n 40
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "Updated fork \`main\` with upstream \`$upstream\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          main_tip=$(git rev-parse HEAD)
+          echo "main_tip=$main_tip" >> "$GITHUB_OUTPUT"
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare candidate branch from fork main
+        id: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          main_tip='${{ steps.sync_main.outputs.main_tip }}'
+          upstream='${{ steps.sync_main.outputs.upstream }}'
+          summary="$GITHUB_STEP_SUMMARY"
+
+          git fetch origin refs/heads/enhanced:refs/remotes/origin/enhanced
+          enhanced_before=$(git rev-parse refs/remotes/origin/enhanced)
+          echo "enhanced_before=$enhanced_before" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor "$main_tip" "$enhanced_before"; then
+            echo "Fork \`enhanced\` already includes fork \`main\` at \`$main_tip\`." >> "$summary"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! git merge --no-ff -m "chore: sync upstream main $upstream [skip ci]" "$upstream"; then
-            git diff --name-only --diff-filter=U >> "$GITHUB_STEP_SUMMARY"
+
+          candidate="upstream-sync/${upstream:0:7}"
+          git checkout -B "$candidate" "$enhanced_before"
+          if ! git merge --no-ff -m "chore: merge fork main $main_tip into enhanced [skip ci]" "$main_tip"; then
+            {
+              echo "### Conflict while merging fork main into the enhanced candidate"
+              echo "No changes were pushed to \`enhanced\`. Conflicting files:"
+              git diff --name-only --diff-filter=U | sed 's/^/- /'
+            } >> "$summary"
             git merge --abort
             exit 1
           fi
-          git push origin HEAD:refs/heads/main
-          echo "Merged $upstream" >> "$GITHUB_STEP_SUMMARY"
+
+          candidate_commit=$(git rev-parse HEAD)
+          remote_candidate=$(git ls-remote origin "refs/heads/$candidate" | awk '{print $1}')
+          if [[ -n "$remote_candidate" ]]; then
+            push_command=(git push --force-with-lease="refs/heads/$candidate:$remote_candidate" origin "HEAD:refs/heads/$candidate")
+          else
+            push_command=(git push origin "HEAD:refs/heads/$candidate")
+          fi
+          if ! push_output=$("${push_command[@]}" 2>&1); then
+            {
+              echo "### Failed to publish candidate branch \`$candidate\`"
+              printf '%s\n' "$push_output" | tail -n 40
+            } >> "$summary"
+            exit 1
+          fi
+
+          {
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+            echo "candidate_commit=$candidate_commit" >> "$GITHUB_OUTPUT"
+          }
+          echo "Candidate branch \`$candidate\` created; running verification before updating \`enhanced\`." >> "$summary"
+
+      - uses: actions/setup-go@v7
+        if: steps.candidate.outputs.needed == 'true'
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v7
+        if: steps.candidate.outputs.needed == 'true'
+        with:
+          node-version: '24'
+      - name: Enable Corepack
+        if: steps.candidate.outputs.needed == 'true'
+        run: corepack enable
+      - name: Verify candidate Go build and tests
+        if: steps.candidate.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          go build ./...
+          go test ./...
+      - name: Lint candidate Go code
+        if: steps.candidate.outputs.needed == 'true'
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+      - name: Verify candidate frontend
+        if: steps.candidate.outputs.needed == 'true'
+        working-directory: webs
+        run: |
+          set -euo pipefail
+          yarn install --immutable
+          yarn run lint
+          find src -name '*.test.mjs' -print0 | xargs -0 node --test
+          yarn run build
+      - name: Check candidate documentation
+        if: steps.candidate.outputs.needed == 'true'
+        run: python3 .github/scripts/check_docs.py
+      - name: Fast-forward enhanced to the verified candidate
+        if: steps.candidate.outputs.needed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate_commit='${{ steps.candidate.outputs.candidate_commit }}'
+          enhanced_before='${{ steps.candidate.outputs.enhanced_before }}'
+          remote_enhanced=$(git ls-remote origin refs/heads/enhanced | awk '{print $1}')
+          if [[ "$remote_enhanced" != "$enhanced_before" ]]; then
+            {
+              echo "### Enhanced changed concurrently"
+              echo "Expected \`$enhanced_before\`, remote is \`$remote_enhanced\`. Candidate \`${{ steps.candidate.outputs.candidate }}\` was kept; \`enhanced\` was not overwritten."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if ! push_output=$(git push origin "$candidate_commit:refs/heads/enhanced" 2>&1); then
+            {
+              echo "### Failed to fast-forward enhanced"
+              printf '%s\n' "$push_output" | tail -n 40
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Fast-forwarded \`enhanced\` to \`$candidate_commit\` after verification." >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize upstream sync
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          CANDIDATE: ${{ steps.candidate.outputs.candidate }}
+        run: |
+          {
+            echo
+            echo "### Result"
+            echo "Job status: \`$JOB_STATUS\`"
+            if [[ -n "$CANDIDATE" ]]; then
+              echo "Candidate branch: \`$CANDIDATE\`"
+            fi
+            echo "No production deployment is triggered by this workflow."
+            echo "Push token: \`secrets.UPSTREAM_SYNC_TOKEN\` when configured, otherwise \`github.token\`. A token that can update \`.github/workflows\` needs the workflow scope."
+          } >> "$GITHUB_STEP_SUMMARY"

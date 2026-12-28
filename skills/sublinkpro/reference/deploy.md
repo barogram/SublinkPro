@@ -14,7 +14,8 @@ main `SKILL.md`.
 
 ## Defaults & key facts
 
-- **Images** include `zerodeng/sublink-pro:latest` for stable releases, `zerodeng/sublink-pro:dev` for rolling development builds, and `zerodeng/sublink-pro:preview` for rolling main-branch prereleases. To pin a Preview, copy its timestamped image tag from the prerelease notes.
+- **Enhanced fork (this repository)**: the default branch is `enhanced` and releases use immutable tags such as `v1.3.3-enhanced.3`. Images are published to GHCR as `ghcr.io/barogram/sublinkpro:<tag>` and the optional probe worker as `ghcr.io/barogram/slprobe:<tag>` (`linux/amd64`, `linux/arm64`). Pin an immutable tag or the `@sha256:...` digest from the GitHub Release notes for upgrades and rollbacks; `:latest` is only a convenience alias. GHCR packages must be public for anonymous pulls. Use `install-enhanced.sh --version <tag>` for Linux binary installs and see [Enhanced installation](https://github.com/barogram/SublinkPro/blob/enhanced/docs/user/enhanced-install.md) for migration, rollback, and recovery mode details.
+- **Upstream images** (for reference) include `zerodeng/sublink-pro:latest` for stable releases, `zerodeng/sublink-pro:dev` for rolling development builds, and `zerodeng/sublink-pro:preview` for rolling main-branch prereleases. To pin a Preview, copy its timestamped image tag from the prerelease notes.
 - **Port:** `8000` (web UI + API).
 - **Default login:** `admin` / `123456` — tell the user to change it immediately.
 - **Data directories** (persist across upgrades; removing them is destructive):
@@ -170,6 +171,13 @@ explain the menu they'll see:
 The script installs to `/usr/local/bin/sublink` and registers a `systemd`
 (or OpenRC on Alpine) service named `sublink`.
 
+For the enhanced fork on Linux amd64/arm64, use the fixed-version installer instead. It verifies the release `SHA256SUMS`, installs `/usr/local/bin/sublinkpro`, creates data directories under `/var/lib/sublinkpro`, and registers the `sublinkpro` systemd service:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/barogram/SublinkPro/enhanced/install-enhanced.sh
+sudo sh install-enhanced.sh --version v1.3.3-enhanced.3
+```
+
 ---
 
 ## Configuration (env vars & config file)
@@ -222,6 +230,7 @@ file: `config.example.yaml` in the repo root — point power users there.
 | `SUBLINK_JWT_SECRET` | _(auto-generated)_ | Login-token signing key. Set (≥32 chars) for multi-instance/migration. |
 | `SUBLINK_API_ENCRYPTION_KEY` | _(auto-generated)_ | API-Key encryption key. **Must match** across instances or existing API keys break. |
 | `SUBLINK_MFA_RESET_SECRET` | _(auto-generated)_ | Secret for the MFA emergency-reset flow. |
+| `SUBLINK_RESTORE_MODE` | _(unset)_ | Set to `1` only for offline restore/recovery mode when startup or restore is blocked. Remove it and restart normally after recovery. See [backup and restore](https://github.com/barogram/SublinkPro/blob/enhanced/docs/user/features/backup.md). |
 
 Docker images include `mariadb-dump` for MySQL system backups and `pg_dump` for PostgreSQL table definitions. On binary deployments, install a compatible `mysqldump` or `mariadb-dump` for MySQL, or a `pg_dump` major version at least as new as the PostgreSQL server. Add the tool to the service PATH.
 

@@ -1,13 +1,14 @@
-const GITHUB_REPO = 'ZeroDeng01/sublinkPro';
+const GITHUB_REPO = 'barogram/SublinkPro';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const GITHUB_RELEASES_URL = `${GITHUB_URL}/releases`;
-export const DEV_IMAGE_URL = 'https://hub.docker.com/r/zerodeng/sublink-pro/tags?name=dev';
+export const DEV_IMAGE_URL = `https://github.com/${GITHUB_REPO}/pkgs/container/sublinkpro`;
 
 const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}`;
 export const GITHUB_RELEASES_API = `${GITHUB_API}/releases`;
 const STABLE_RELEASE_API = `${GITHUB_RELEASES_API}/latest`;
 
 const STABLE_VERSION = /^v?([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+const ENHANCED_VERSION = /^v?([0-9]+)\.([0-9]+)\.([0-9]+)-enhanced\.([0-9]+)$/;
 const PREVIEW_VERSION = /^pre-[0-9]{12}$/;
 const DEV_VERSION = /^dev-([a-f0-9]{7,40})$/;
 const RELEASES_PER_PAGE = 100;
@@ -17,6 +18,7 @@ export const RELEASE_REQUEST_OPTIONS = { revalidateOnFocus: false, shouldRetryOn
 export function getVersionChannel(version) {
   if (version === 'dev' || DEV_VERSION.test(version)) return 'dev';
   if (PREVIEW_VERSION.test(version)) return 'preview';
+  if (ENHANCED_VERSION.test(version)) return 'enhanced';
   if (STABLE_VERSION.test(version)) return 'stable';
   return null;
 }
@@ -24,6 +26,7 @@ export function getVersionChannel(version) {
 export function getVersionSource(version) {
   switch (getVersionChannel(version)) {
     case 'preview':
+    case 'enhanced':
       return GITHUB_RELEASES_API;
     case 'stable':
       return STABLE_RELEASE_API;
@@ -63,6 +66,24 @@ function isStableRelease(release) {
   );
 }
 
+function isEnhancedRelease(release) {
+  return (
+    release?.draft === false &&
+    release.prerelease === false &&
+    typeof release.tag_name === 'string' &&
+    ENHANCED_VERSION.test(release.tag_name)
+  );
+}
+
+function compareEnhancedVersions(first, second) {
+  const firstParts = ENHANCED_VERSION.exec(first).slice(1).map(Number);
+  const secondParts = ENHANCED_VERSION.exec(second).slice(1).map(Number);
+  for (let index = 0; index < firstParts.length; index += 1) {
+    if (firstParts[index] !== secondParts[index]) return firstParts[index] - secondParts[index];
+  }
+  return 0;
+}
+
 export function getStableChangelog(releases) {
   return releases.filter(isStableRelease).slice(0, 10);
 }
@@ -71,6 +92,15 @@ export function getVersionUpdate(version, data) {
   if (!data) return null;
 
   switch (getVersionChannel(version)) {
+    case 'enhanced': {
+      if (!Array.isArray(data)) return null;
+      const latest = data
+        .filter(isEnhancedRelease)
+        .reduce((best, release) => (!best || compareEnhancedVersions(release.tag_name, best.tag_name) > 0 ? release : best), null);
+      if (!latest) return null;
+      const difference = compareEnhancedVersions(latest.tag_name, version);
+      return { latestVersion: latest.tag_name, hasUpdate: difference > 0 };
+    }
     case 'stable': {
       if (!isStableRelease(data) || !STABLE_VERSION.test(data.tag_name)) return null;
       const current = STABLE_VERSION.exec(version).slice(1).map(Number);

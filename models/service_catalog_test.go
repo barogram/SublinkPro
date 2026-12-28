@@ -653,3 +653,34 @@ func TestServiceCatalogSelectsEvidenceByExecutor(t *testing.T) {
 		t.Fatalf("missing executor must not fall back to another location: %v", got)
 	}
 }
+
+func TestServiceCatalogHandlesLargeNumberingAndBundledNodes(t *testing.T) {
+	now := time.Date(2026, 12, 28, 18, 0, 0, 0, time.Local)
+	nodes := make([]Node, 0, 106)
+	for i := 1; i <= 105; i++ {
+		node := baseCatalogNode(i, "US", now, map[string][2]string{"openai": {"available", "US"}})
+		nodes = append(nodes, node)
+	}
+	bundled := baseCatalogNode(106, "US", now, map[string][2]string{"openai": {"available", "US"}})
+	bundled.Link = "vless://one@example.invalid:443,vless://two@example.invalid:443"
+	nodes = append(nodes, bundled)
+	policy := DefaultServiceCatalogPolicy()
+	policy.Services = []CatalogService{{Key: "openai", Label: "OpenAI", Provider: "openai", Enabled: true}}
+	data, err := BuildServiceCatalog(nodes, policy, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Summary.Isolated != 1 || data.Summary.Qualified != 105 {
+		t.Fatalf("summary = %+v", data.Summary)
+	}
+	got := map[string]bool{}
+	for _, entry := range data.Entries {
+		if entry.LineID == 106 {
+			t.Fatal("bundled multi-link node must stay isolated")
+		}
+		got[entry.Name] = true
+	}
+	if !got["美国 OpenAI 105"] || !got["美国 105"] {
+		t.Fatalf("three-digit numbering missing; sample=%v", sampleCatalogNames(data.Entries[len(data.Entries)-3:]))
+	}
+}

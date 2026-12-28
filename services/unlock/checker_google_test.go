@@ -55,6 +55,7 @@ func TestEvaluateGoogleSearchProbe(t *testing.T) {
 		wantReason string
 	}{
 		{name: "available", resp: unlockTestResponse(http.StatusOK, "https://www.google.com/search?q=github", `<div id="search">results</div>`), wantStatus: models.UnlockStatusAvailable, wantRegion: "JP"},
+		{name: "js shell entry", resp: unlockTestResponse(http.StatusOK, "https://www.google.com/search?q=github", `<html><head><title>Google Search</title></head><body><div id="yvlrue"></div><a href="/httpservice/retry/enablejs">enablejs</a></body></html>`), wantStatus: models.UnlockStatusAvailable, wantRegion: "JP"},
 		{name: "google cn host", resp: unlockTestResponse(http.StatusOK, "https://www.google.cn/search?q=github", `<div id="search"></div>`), wantStatus: models.UnlockStatusRestricted, wantRegion: "CN", wantReason: "google_cn"},
 		{name: "body google cn marker", resp: unlockTestResponse(http.StatusOK, "https://www.google.com/search?q=github", `see www.google.cn`), wantStatus: models.UnlockStatusRestricted, wantRegion: "CN", wantReason: "google_cn"},
 		{name: "consent", resp: unlockTestResponse(http.StatusOK, "https://consent.google.com/v?gl=DE", ""), wantStatus: models.UnlockStatusUnknown, wantReason: "consent_required"},

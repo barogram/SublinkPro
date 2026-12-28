@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sublink/internal/restoremode"
 	"sublink/models"
 	"sublink/utils"
 	"sync"
@@ -88,6 +89,9 @@ func NodeCheckJobRunning(id int) bool {
 
 // StartNodeCheckJob 同步预留执行槽，防止连点/定时重叠；机场事件在运行期间合并补跑。
 func StartNodeCheckJob(id int, trigger models.TaskTrigger, airportID int) error {
+	if restoremode.Enabled() {
+		return fmt.Errorf("恢复模式禁止执行节点检测")
+	}
 	job, err := models.GetNodeCheckJob(id)
 	if err != nil {
 		return fmt.Errorf("任务不存在")
@@ -145,6 +149,10 @@ func runNodeCheckJobLoop(id int, trigger models.TaskTrigger, events []int, owner
 			}
 		}
 	}()
+	if restoremode.Enabled() {
+		utils.Warn("恢复模式禁止执行节点检测任务，已跳过任务ID: %d", id)
+		return
+	}
 	for {
 		job, err := models.GetNodeCheckJob(id)
 		if err != nil || (trigger != models.TaskTriggerManual && !job.Enabled) {
@@ -346,6 +354,11 @@ func DeleteNodeCheckJobConfig(id int) error {
 
 // RunManualNodeCheckTask runs an already registered task with a saved profile.
 func RunManualNodeCheckTask(ctx context.Context, taskID string, profile *models.NodeCheckProfile, nodes []models.Node) {
+	if restoremode.Enabled() {
+		utils.Warn("恢复模式禁止执行节点检测，已跳过任务ID: %s", taskID)
+		_ = getTaskManager().FailTask(taskID, "恢复模式禁止执行节点检测")
+		return
+	}
 	config := SpeedTestConfigFromProfile(profile)
 	if err := runSpeedTestTask(ctx, taskID, nodes, models.TaskTriggerManual, profile.Name, config); err != nil {
 		utils.Warn("节点检测结束: %v", err)

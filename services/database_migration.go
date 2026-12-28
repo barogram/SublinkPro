@@ -18,6 +18,7 @@ import (
 	"sublink/cache"
 	"sublink/config"
 	"sublink/database"
+	"sublink/internal/restoremode"
 	"sublink/models"
 	backupservice "sublink/services/backup"
 	"sublink/services/mihomo"
@@ -370,6 +371,13 @@ func executeDatabaseMigration(ctx context.Context, taskID, uploadPath, originalN
 			return err
 		}
 
+		if err := importProbes(state); err != nil {
+			return err
+		}
+		if err := reportStep(fmt.Sprintf("检测端配置导入完成，共 %d 个检测端、%d 条策略", state.result.Imported["probe_agents"], state.result.Imported["probe_policies"]), nil); err != nil {
+			return err
+		}
+
 		if err := importHosts(state); err != nil {
 			return err
 		}
@@ -452,6 +460,7 @@ func buildDatabaseMigrationSteps(sourceBundle *databaseMigrationSource, options 
 		"导入机场",
 		"导入分组机场排序",
 		"导入节点检测策略",
+		"导入检测端配置",
 		"导入Host",
 		"重置自增序列",
 	)
@@ -774,6 +783,8 @@ func clearTargetBusinessData(tx *gorm.DB) error {
 		&models.AccessKey{},
 		&models.NodeCheckJob{},
 		&models.NodeCheckProfile{},
+		&models.ProbeAgent{},
+		&models.ProbePolicy{},
 		&models.Host{},
 		&models.Template{},
 		&models.RuleProvider{},
@@ -1451,6 +1462,34 @@ func importNodeCheckProfiles(state *databaseMigrationState) error {
 	return nil
 }
 
+func importProbes(state *databaseMigrationState) error {
+	state.result.Imported["probe_agents"] = 0
+	state.result.Imported["probe_policies"] = 0
+
+	agents := make([]models.ProbeAgent, 0)
+	if state.source.Migrator().HasTable(&models.ProbeAgent{}) {
+		if err := state.source.Find(&agents).Error; err != nil {
+			return fmt.Errorf("读取源检测端失败: %w", err)
+		}
+	}
+	if err := restoreRecords(state, agents); err != nil {
+		return fmt.Errorf("导入检测端失败: %w", err)
+	}
+	state.result.Imported["probe_agents"] = len(agents)
+
+	policies := make([]models.ProbePolicy, 0)
+	if state.source.Migrator().HasTable(&models.ProbePolicy{}) {
+		if err := state.source.Find(&policies).Error; err != nil {
+			return fmt.Errorf("读取源检测策略失败: %w", err)
+		}
+	}
+	if err := restoreRecords(state, policies); err != nil {
+		return fmt.Errorf("导入检测策略失败: %w", err)
+	}
+	state.result.Imported["probe_policies"] = len(policies)
+	return nil
+}
+
 func importRuleProviders(state *databaseMigrationState) error {
 	state.result.Imported["rule_providers"] = 0
 	if !state.source.Migrator().HasTable(&models.RuleProvider{}) {
@@ -1734,9 +1773,30 @@ func templateDirPath() string {
 	return filepath.Join(cwd, "template")
 }
 
+var (
+	reloadSchedulerAfterMigration = func() error { return scheduler.GetSchedulerManager().ReloadFromDatabase() }
+	startSocks5AfterMigration     = func() error { return socks5service.DefaultManager().StartFromSettings() }
+	reloadTelegramAfterMigration  = syncTelegramAfterMigration
+	stopSocks5AfterMigration      = func() { socks5service.DefaultManager().Stop() }
+)
+
+func syncTelegramAfterMigration() {
+	telegramConfig, err := telegram.LoadConfig()
+	if err != nil {
+		return
+	}
+	if telegramConfig.Enabled && telegramConfig.BotToken != "" {
+		if err := telegram.Reconnect(); err != nil {
+			utils.Warn("迁移后重连 Telegram 机器人失败: %v", err)
+		}
+	} else {
+		telegram.StopBot()
+	}
+}
+
 func reloadRuntimeStateAfterMigration() error {
 	// Existing sessions/adapters must not keep routing through pre-restore nodes.
-	socks5service.DefaultManager().Stop()
+	stopSocks5AfterMigration()
 
 	cache.InvalidateAllTemplateContent()
 
@@ -1769,8 +1829,11 @@ func reloadRuntimeStateAfterMigration() error {
 	cache.InitTemplateContentCache()
 	utils.SetTagGroupTagsFunc(models.GetTagNamesByGroupName)
 
-	if !models.IsDemoMode() {
-		if err := scheduler.GetSchedulerManager().ReloadFromDatabase(); err != nil {
+	restoreMode := restoremode.Enabled()
+	if restoreMode {
+		utils.Info("恢复模式：已跳过定时任务、SOCKS5 网关和 Telegram 重连刷新")
+	} else if !models.IsDemoMode() {
+		if err := reloadSchedulerAfterMigration(); err != nil {
 			return err
 		}
 	}
@@ -1779,21 +1842,14 @@ func reloadRuntimeStateAfterMigration() error {
 		utils.Warn("迁移后同步 Host 到 mihomo 失败: %v", err)
 	}
 
-	if !models.IsDemoMode() {
-		if err := socks5service.DefaultManager().StartFromSettings(); err != nil {
+	if !restoreMode && !models.IsDemoMode() {
+		if err := startSocks5AfterMigration(); err != nil {
 			utils.Warn("迁移后重新加载 SOCKS5 网关失败，网关保持停用: %v", err)
 		}
 	}
 
-	telegramConfig, err := telegram.LoadConfig()
-	if err == nil {
-		if telegramConfig.Enabled && telegramConfig.BotToken != "" {
-			if err := telegram.Reconnect(); err != nil {
-				utils.Warn("迁移后重连 Telegram 机器人失败: %v", err)
-			}
-		} else {
-			telegram.StopBot()
-		}
+	if !restoreMode {
+		reloadTelegramAfterMigration()
 	}
 
 	return nil
@@ -1876,6 +1932,8 @@ func sequenceTables(tx *gorm.DB) []string {
 		&models.GroupAirportSort{},
 		&models.NodeCheckJob{},
 		&models.NodeCheckProfile{},
+		&models.ProbeAgent{},
+		&models.ProbePolicy{},
 		&models.Webhook{},
 	}
 

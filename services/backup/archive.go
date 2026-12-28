@@ -3,15 +3,20 @@ package backup
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"sublink/config"
 	"sublink/database"
+	"sublink/internal/buildinfo"
 )
 
 const (
@@ -53,6 +58,15 @@ type archiveSnapshot struct {
 	path           string // private temporary database export
 	relative       string // archive path under db/
 	sqliteRelative string // live or stale SQLite database to exclude with its sidecars
+	dialect        string // database dialect of the snapshot
+}
+
+type archiveRecorder struct {
+	files []ManifestFile
+}
+
+func (recorder *archiveRecorder) add(archivePath string, size int64, digest string) {
+	recorder.files = append(recorder.files, ManifestFile{Path: archivePath, Size: size, SHA256: digest})
 }
 
 func (snapshot *archiveSnapshot) replaces(relative string) bool {
@@ -67,7 +81,7 @@ func (snapshot *archiveSnapshot) replaces(relative string) bool {
 	return false
 }
 
-func (snapshot *archiveSnapshot) write(ctx context.Context, writer *zip.Writer) error {
+func (snapshot *archiveSnapshot) write(ctx context.Context, writer *zip.Writer, recorder *archiveRecorder) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -86,15 +100,24 @@ func (snapshot *archiveSnapshot) write(ctx context.Context, writer *zip.Writer) 
 	if err != nil {
 		return err
 	}
-	if err := copyArchiveFile(entry, snapshot.path); err != nil {
-		return err
-	}
-	marker, err := writer.Create("db/" + DatabaseBackupMarker)
+	size, digest, err := copyArchiveFileHashed(entry, snapshot.path)
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(marker, filepath.ToSlash(snapshot.relative))
-	return err
+	recorder.add(header.Name, size, digest)
+
+	markerName := "db/" + DatabaseBackupMarker
+	markerContent := []byte(filepath.ToSlash(snapshot.relative))
+	marker, err := writer.Create(markerName)
+	if err != nil {
+		return err
+	}
+	if _, err := marker.Write(markerContent); err != nil {
+		return err
+	}
+	sum := sha256.Sum256(markerContent)
+	recorder.add(markerName, int64(len(markerContent)), hex.EncodeToString(sum[:]))
+	return nil
 }
 
 // CreateArchiveFile creates a temporary backup ZIP containing db/ and template/.
@@ -237,13 +260,40 @@ func writeArchive(ctx context.Context, dst io.Writer, folders []archiveFolder, s
 		}
 	}()
 
+	recorder := &archiveRecorder{}
 	for _, folder := range folders {
-		if err := addFolder(ctx, zipWriter, folder, snapshot); err != nil {
+		if err := addFolder(ctx, zipWriter, folder, snapshot, recorder); err != nil {
 			return err
 		}
 	}
 	if snapshot != nil {
-		if err := snapshot.write(ctx, zipWriter); err != nil {
+		if err := snapshot.write(ctx, zipWriter, recorder); err != nil {
+			return err
+		}
+		dialect := snapshot.dialect
+		if dialect == "" {
+			dialect = database.Dialect
+		}
+		files := append([]ManifestFile(nil), recorder.files...)
+		sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+		manifest := Manifest{
+			FormatVersion:   ManifestFormatVersion,
+			AppVersion:      buildinfo.Version,
+			CreatedAt:       time.Now().UTC().Format(time.RFC3339),
+			DatabaseDialect: dialect,
+			DatabaseFile:    "db/" + filepath.ToSlash(snapshot.relative),
+			FileCount:       len(files),
+			Files:           files,
+		}
+		data, err := json.MarshalIndent(manifest, "", "  ")
+		if err != nil {
+			return fmt.Errorf("生成备份校验清单失败: %w", err)
+		}
+		writer, err := zipWriter.Create(ManifestName)
+		if err != nil {
+			return err
+		}
+		if _, err := writer.Write(data); err != nil {
 			return err
 		}
 	}
@@ -254,7 +304,7 @@ func writeArchive(ctx context.Context, dst io.Writer, folders []archiveFolder, s
 	return nil
 }
 
-func addFolder(ctx context.Context, zipWriter *zip.Writer, folder archiveFolder, snapshot *archiveSnapshot) error {
+func addFolder(ctx context.Context, zipWriter *zip.Writer, folder archiveFolder, snapshot *archiveSnapshot, recorder *archiveRecorder) error {
 	var backupRelative string
 	if folder.zipName == "db" {
 		dbDir, err := filepath.Abs(folder.sourcePath)
@@ -321,21 +371,30 @@ func addFolder(ctx context.Context, zipWriter *zip.Writer, folder archiveFolder,
 			return nil
 		}
 
-		return copyArchiveFile(writer, filePath)
+		size, digest, err := copyArchiveFileHashed(writer, filePath)
+		if err != nil {
+			return err
+		}
+		recorder.add(header.Name, size, digest)
+		return nil
 	})
 }
 
-func copyArchiveFile(writer io.Writer, filePath string) error {
+func copyArchiveFileHashed(writer io.Writer, filePath string) (int64, string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
-		return err
+		return 0, "", err
 	}
-	_, copyErr := io.Copy(writer, file)
+	hasher := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(writer, hasher), file)
 	closeErr := file.Close()
 	if copyErr != nil {
-		return copyErr
+		return 0, "", copyErr
 	}
-	return closeErr
+	if closeErr != nil {
+		return 0, "", closeErr
+	}
+	return written, hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 type archiveContextReader struct {

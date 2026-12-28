@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sublink/constants"
+	"sublink/internal/restoremode"
 	"sublink/models"
 	"sublink/node"
 	"sublink/services/geoip"
@@ -47,6 +48,9 @@ func applyNodeQualityInfo(node *models.Node, quality *mihomo.QualityCheckResult)
 // 每个任务使用独立的配置实例，完全避免配置覆盖问题
 // 采用两阶段测试策略：阶段一并发测延迟，阶段二低并发测速度
 func RunSpeedTestWithConfig(nodes []models.Node, trigger models.TaskTrigger, profileName string, config *SpeedTestConfig) error {
+	if restoremode.Enabled() {
+		return fmt.Errorf("恢复模式禁止执行节点测速/检测")
+	}
 	if len(nodes) == 0 {
 		utils.Warn("没有要检测的节点")
 		return fmt.Errorf("没有要检测的节点")
@@ -64,6 +68,11 @@ func RunSpeedTestWithConfig(nodes []models.Node, trigger models.TaskTrigger, pro
 
 func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, trigger models.TaskTrigger, profileName string, config *SpeedTestConfig) (runErr error) {
 	tm := getTaskManager()
+	if restoremode.Enabled() {
+		runErr = fmt.Errorf("恢复模式禁止执行节点测速/检测")
+		_ = tm.FailTask(taskID, runErr.Error())
+		return runErr
+	}
 	totalNodes := len(nodes)
 	utils.Info("开始执行节点检测，总节点数: %d, 触发类型: %s, 策略: %s", totalNodes, trigger, profileName)
 
@@ -960,6 +969,10 @@ applyTags:
 // nodeIDs: 指定节点ID列表（可选，为空则按策略范围执行）
 // trigger: 触发类型（手动/定时）
 func ExecuteNodeCheckWithProfile(profileID int, nodeIDs []int, trigger models.TaskTrigger) {
+	if restoremode.Enabled() {
+		utils.Warn("恢复模式禁止执行节点检测，已跳过策略ID: %d", profileID)
+		return
+	}
 	utils.Info("开始执行节点检测，策略ID: %d, 触发类型: %s", profileID, trigger)
 
 	// 获取策略配置

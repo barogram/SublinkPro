@@ -208,6 +208,7 @@ file: `config.example.yaml` in the repo root — point power users there.
 | `SUBLINK_EXPIRE_DAYS` | `14` | Login token validity (days). |
 | `SUBLINK_ADMIN_PASSWORD` | `123456` | Initial admin password — **first start only**. |
 | `SUBLINK_ADMIN_PASSWORD_REST` | _(unset)_ | Resets admin password on **every** start while set (then should be removed). |
+| `SUBLINK_RESTORE_MODE` | _(unset)_ | Restore isolation mode (`1`/`true`/`yes`/`on`): keeps Web UI, sign-in, and backup import; pauses scheduler, SOCKS5 gateway, Cloudflare Tunnel auto-start, Telegram, speed tests/node checks, probe exchange, rule refresh, and external notifications. Remove and restart after verification. |
 | `SUBLINK_CAPTCHA_MODE` | `2` | `1`=off (intranet only) / `2`=image captcha / `3`=Cloudflare Turnstile. |
 | `SUBLINK_TURNSTILE_SITE_KEY` | _(unset)_ | Turnstile site key (mode 3). |
 | `SUBLINK_TURNSTILE_SECRET_KEY` | _(unset)_ | Turnstile secret key (mode 3). |

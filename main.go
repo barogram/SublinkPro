@@ -15,10 +15,13 @@ import (
 	"sublink/cache"
 	"sublink/config"
 	"sublink/database"
+	"sublink/internal/buildinfo"
+	"sublink/internal/restoremode"
 	"sublink/models"
 	"sublink/node/protocol"
 	"sublink/routers"
 	"sublink/services"
+	backupservice "sublink/services/backup"
 	"sublink/services/cloudflared"
 	"sublink/services/geoip"
 	mcpservice "sublink/services/mcp"
@@ -199,6 +202,7 @@ func main() {
 	if err == nil {
 		version = strings.TrimSpace(string(versionData))
 	}
+	buildinfo.Version = version
 
 	// 处理子命令
 	if len(os.Args) > 1 {
@@ -253,6 +257,31 @@ func main() {
 				os.Exit(1)
 			}
 			Run()
+			return
+
+		case "restore":
+			restoreCmd := flag.NewFlagSet("restore", flag.ExitOnError)
+			var archivePath, restoreDBDir, restoreTemplateDir string
+			var restoreForce bool
+			restoreCmd.StringVar(&archivePath, "archive", "", "备份 ZIP 文件路径 (必填)")
+			restoreCmd.StringVar(&restoreDBDir, "db", "./db", "数据目录 (默认: ./db)")
+			restoreCmd.StringVar(&restoreTemplateDir, "template", "./template", "模板目录 (默认: ./template)")
+			restoreCmd.BoolVar(&restoreForce, "force", false, "覆盖非空目标目录 (仅替换归档内文件)")
+			if err := restoreCmd.Parse(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			if strings.TrimSpace(archivePath) == "" {
+				fmt.Fprintln(os.Stderr, "restore 需要 --archive <zip>")
+				os.Exit(1)
+			}
+			result, err := backupservice.RestoreArchive(context.Background(), archivePath, restoreDBDir, restoreTemplateDir, restoreForce)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "恢复失败:", err)
+				os.Exit(1)
+			}
+			fmt.Println("备份恢复完成")
+			printRestoreResult(result)
 			return
 
 		case "version", "-version", "--version", "-v":
@@ -351,8 +380,15 @@ func printHelp() {
 命令:
   run           启动服务
   setting       用户设置
+  restore       离线校验并恢复备份 ZIP
   version       显示版本号
   help          显示帮助信息
+
+restore 子命令选项:
+  --archive      备份 ZIP 文件路径 (必填)
+  --db           数据目录 (默认: ./db)
+  --template     模板目录 (默认: ./template)
+  --force        覆盖非空目标目录 (仅替换归档内文件)
 
 全局选项:
   -p, --port      服务端口 (默认: 8000)
@@ -379,6 +415,7 @@ func printHelp() {
   SUBLINK_LOGIN_BAN_DURATION 登录封禁时间(分钟) (默认: 10)
   SUBLINK_WEB_BASE_PATH      前端访问基础路径 (站点隐藏)
   SUBLINK_ADMIN_PASSWORD     初始管理员密码 (首次启动时设置)
+  SUBLINK_RESTORE_MODE       恢复模式 (1/true/yes/on)，暂停后台任务、代理网关、Telegram 和外部通知
 
 配置优先级:
   命令行参数 > 环境变量 > 配置文件 > 数据库 > 默认值
@@ -391,7 +428,27 @@ func printHelp() {
   sublinkpro run --dsn "sqlite:///data/sublink.db"
   sublinkpro run --dsn "mysql://user:pass@tcp(127.0.0.1:3306)/sublink?charset=utf8mb4&parseTime=True&loc=Local"
   sublinkpro run --dsn "postgres://user:pass@127.0.0.1:5432/sublink?sslmode=disable"
-  sublinkpro setting -username admin -password newpass  # 重置用户`)
+  sublinkpro restore --archive backup.zip --db ./db --template ./template
+  sublinkpro setting -username admin -password newpass  # 重置用户
+  SUBLINK_RESTORE_MODE=1 sublinkpro run                # 恢复模式启动`)
+}
+
+func printRestoreResult(result backupservice.RestoreResult) {
+	appVersion := result.AppVersion
+	if appVersion == "" {
+		appVersion = "未知（旧版备份无校验清单）"
+	}
+	createdAt := result.BackupCreatedAt
+	if createdAt == "" {
+		createdAt = "未知（旧版备份无校验清单）"
+	}
+	fmt.Printf("应用版本: %s\n", appVersion)
+	fmt.Printf("备份时间: %s\n", createdAt)
+	fmt.Printf("数据库类型: %s (%s)\n", result.DatabaseDialect, result.DatabaseFile)
+	fmt.Printf("恢复文件数: %d\n", len(result.Files))
+	for _, warning := range result.Warnings {
+		fmt.Println("警告:", warning)
+	}
 }
 
 func Run() {
@@ -410,6 +467,11 @@ func Run() {
 		utils.Info("🎭 定时任务: 已禁用")
 		utils.Info("🎭 敏感操作: 已禁用")
 		utils.Info("🎭 ================================================")
+	}
+
+	restoreMode := restoremode.Enabled()
+	if restoreMode {
+		utils.Warn("恢复模式已启用 (%s=%s)：后台任务、代理网关、Cloudflare Tunnel、Telegram 与外部通知/检测已暂停，仅保留管理与备份导入", restoremode.EnvName, os.Getenv(restoremode.EnvName))
 	}
 
 	// 打印版本信息
@@ -470,7 +532,9 @@ func Run() {
 
 	// 如果 GeoIP 数据库不可用，异步尝试自动下载
 	if !geoip.IsAvailable() {
-		if err := services.StartGeoIPDownload("auto"); err != nil {
+		if restoreMode {
+			utils.Info("恢复模式：已跳过 GeoIP 自动下载")
+		} else if err := services.StartGeoIPDownload("auto"); err != nil {
 			utils.Warn("启动 GeoIP 自动下载失败: %v", err)
 		}
 	}
@@ -484,11 +548,13 @@ func Run() {
 	// 启动SSE服务
 	go sse.GetSSEBroker().Listen()
 
-	// 初始化并启动定时任务管理器（演示模式下跳过）
+	// 初始化并启动定时任务管理器（演示模式和恢复模式下跳过）
 	var sch *scheduler.SchedulerManager
-	if !models.IsDemoMode() {
+	if !models.IsDemoMode() && !restoreMode {
 		sch = scheduler.GetSchedulerManager()
 		sch.Start()
+	} else if restoreMode {
+		utils.Info("恢复模式：已跳过定时任务管理器启动")
 	}
 
 	if err := models.InitRuleProviderCache(); err != nil {
@@ -500,7 +566,9 @@ func Run() {
 	if err := models.InitSettingCache(); err != nil {
 		utils.Error("加载系统设置到缓存失败: %v", err)
 	}
-	if err := socks5service.DefaultManager().StartFromSettings(); err != nil {
+	if restoreMode {
+		utils.Info("恢复模式：已跳过 SOCKS5 网关启动")
+	} else if err := socks5service.DefaultManager().StartFromSettings(); err != nil {
 		utils.Warn("初始化 SOCKS5 服务失败: %v", err)
 	}
 	if err := models.InitUserCache(); err != nil {
@@ -557,7 +625,11 @@ func Run() {
 	}
 
 	// 根据页面保存的配置自动启动 Cloudflare Tunnel。
-	cloudflared.AutoStart()
+	if restoreMode {
+		utils.Info("恢复模式：已跳过 Cloudflare Tunnel 自动启动")
+	} else {
+		cloudflared.AutoStart()
+	}
 
 	// 注册Host变更回调：当Host模块数据变更时自动同步到mihomo resolver
 	// 这样所有使用代理的功能（测速、订阅导入、Telegram等）都遵循Host设置
@@ -583,27 +655,33 @@ func Run() {
 	services.InitSchedulerDependencies()
 
 	// 初始化 Telegram 机器人 (异步)
-	go func() {
-		utils.Debug("正在异步初始化 Telegram 机器人...")
-		if err := telegram.InitBot(); err != nil {
-			utils.Warn("初始化 Telegram 机器人失败: %v", err)
-		}
-	}()
+	if restoreMode {
+		utils.Info("恢复模式：已跳过 Telegram 机器人初始化")
+	} else {
+		go func() {
+			utils.Debug("正在异步初始化 Telegram 机器人...")
+			if err := telegram.InitBot(); err != nil {
+				utils.Warn("初始化 Telegram 机器人失败: %v", err)
+			}
+		}()
 
-	// 设置 Telegram 服务包装器和 SSE 通知函数
-	services.InitTelegramWrapper()
-	notifications.RegisterTelegramSender(telegram.SendNotification)
+		// 设置 Telegram 服务包装器和 SSE 通知函数
+		services.InitTelegramWrapper()
+		notifications.RegisterTelegramSender(telegram.SendNotification)
+	}
 
 	// 注册异步通知派发器（webhook / telegram），启动后 Publish 才会触发外部推送
 	notifications.RegisterAsyncDispatcher(notifications.TriggerWebhook)
 	notifications.RegisterAsyncDispatcher(notifications.TriggerTelegram)
 
-	// 从数据库加载定时任务（演示模式下跳过）
-	if !models.IsDemoMode() && sch != nil {
+	// 从数据库加载定时任务（演示模式和恢复模式下跳过）
+	if !models.IsDemoMode() && !restoreMode && sch != nil {
 		err := sch.LoadFromDatabase()
 		if err != nil {
 			utils.Error("加载定时任务失败: %v", err)
 		}
+	} else if restoreMode {
+		utils.Info("恢复模式：已跳过从数据库加载定时任务")
 	}
 
 	// 演示模式：初始化演示数据

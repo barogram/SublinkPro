@@ -44,6 +44,7 @@
 >
 > - First install, upgrades, rollback, and upstream migration: start with the **[Enhanced Fork Installation and Upgrades guide](docs/user/enhanced-install.md)** ([简体中文](docs/user/enhanced-install.zh-CN.md)).
 > - Enhanced images are published to GHCR: `ghcr.io/barogram/sublinkpro:<tag>`, with the optional probe worker at `ghcr.io/barogram/slprobe:<tag>` (`linux/amd64`, `linux/arm64`). The currently pinned version is `v1.3.3-enhanced.3`.
+> - Pinned digests for the current version (rollback points): controller `ghcr.io/barogram/sublinkpro@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a`; optional probe worker `ghcr.io/barogram/slprobe@sha256:2ce5e0540ee8944793010d91b8d3ab51d3729513f8a54f9e0dcd57b6fad4fceb`.
 > - Public releases are triggered only by immutable tags `v*-enhanced.<N>`; branch and pull request pushes only verify. `latest` is a convenience alias only. Pin a tag or the `@sha256:...` digest from the release notes for fixed versions and rollback.
 > - Linux binary installer: `sudo sh install-enhanced.sh --version v1.3.3-enhanced.3`.
 > - The enhanced fork database is incompatible with upstream. Do not mix or overwrite databases. This project is based on upstream SublinkPro and its open-source predecessors, remains under the MIT license, and preserves the original attribution and acknowledgements.

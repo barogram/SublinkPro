@@ -19,6 +19,7 @@
   - 可选检测端：`ghcr.io/barogram/slprobe:<tag>`
 - `<tag>` 是固定版本；`latest` 只是最新版的便捷别名，不用于固定版本或回退。回退点请固定标签或发布说明中的 `@sha256:...` 摘要。
 - GHCR 包在仓库中设为 Public 后可匿名 `docker pull`，无需登录 GitHub。候选构建（分支、PR、普通推送）只验证同一提交，不进入稳定发行通道。
+- 当前固定版本 `v1.3.3-enhanced.3` 的镜像摘要（回退点）：主控 `ghcr.io/barogram/sublinkpro@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a`；可选检测端 `ghcr.io/barogram/slprobe@sha256:2ce5e0540ee8944793010d91b8d3ab51d3729513f8a54f9e0dcd57b6fad4fceb`。
 - 发布说明和摘要由 [Release enhanced 工作流](https://github.com/barogram/SublinkPro/blob/enhanced/.github/workflows/release-enhanced.yml) 生成，来源提交、镜像标签与 `@sha256` 摘要均记录在对应 GitHub Release 中。
 
 ## 首次安装：Docker Compose（推荐）
@@ -37,7 +38,7 @@ docker compose up -d
 ```yaml
 services:
   sublinkpro:
-    image: ghcr.io/barogram/sublinkpro:v1.3.3-enhanced.3
+    image: ghcr.io/barogram/sublinkpro:v1.3.3-enhanced.3@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a
     container_name: sublinkpro
     ports:
       - "127.0.0.1:8000:8000"

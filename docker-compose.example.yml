@@ -9,11 +9,11 @@
 services:
   sublinkpro:
     # 默认固定到增强版发布标签，不跟随 latest。
-    # 建议从对应 GitHub Release 复制 @sha256:... 摘要固定：
-    #   image: ghcr.io/barogram/sublinkpro@sha256:<digest>
+    # 当前 v1.3.3-enhanced.3 主控镜像已固定到摘要（建议保留摘要以便回退）：
+    #   ghcr.io/barogram/sublinkpro@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a
     # latest 只是最新版便捷别名，不作为固定版本或回退点；回退时改回旧标签或旧摘要。
     # GHCR 包设为 Public 后可匿名拉取，无需 docker login。
-    image: ghcr.io/barogram/sublinkpro:v1.3.3-enhanced.3
+    image: ghcr.io/barogram/sublinkpro:v1.3.3-enhanced.3@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a
     container_name: sublinkpro
 
     # 默认仅绑定本机回环地址，首次使用请通过本机浏览器或本机反向代理访问。

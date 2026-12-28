@@ -44,6 +44,7 @@
 >
 > - 首次安装、升级、回退与从上游迁移：请先阅读 **[增强版安装与升级指南](docs/user/enhanced-install.zh-CN.md)**（[English](docs/user/enhanced-install.md)）。
 > - 增强版镜像发布在 GHCR：`ghcr.io/barogram/sublinkpro:<tag>`，可选检测端 `ghcr.io/barogram/slprobe:<tag>`（`linux/amd64`、`linux/arm64`）。当前固定版本为 `v1.3.3-enhanced.3`。
+> - 当前固定版本的主控镜像摘要（回退点）：`ghcr.io/barogram/sublinkpro@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a`；可选检测端 `ghcr.io/barogram/slprobe@sha256:2ce5e0540ee8944793010d91b8d3ab51d3729513f8a54f9e0dcd57b6fad4fceb`。
 > - 正式发行只由不可移动标签 `v*-enhanced.<N>` 触发，分支/PR 推送只做验证。`latest` 仅为便捷别名；固定版本或回退请使用标签或 Release 说明中的 `@sha256:...` 摘要。
 > - Linux 二进制安装：`sudo sh install-enhanced.sh --version v1.3.3-enhanced.3`。
 > - 增强版数据库与上游项目不兼容，请勿混用或覆盖数据库。本项目基于上游 SublinkPro 及其开源上游修改，沿用 MIT 许可证并保留原署名与致谢。

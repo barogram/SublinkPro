@@ -53,9 +53,14 @@ The ZIP contains the same data as a fresh local backup.
 
 - `db/`: the current data directory and a database snapshot;
 - `template/`: the template directory;
+- `backup-manifest.json`: a root verification manifest with the format version, app version, creation time, database dialect, database file path, and the size and SHA-256 of every other file;
 - the re-downloadable `GeoLite2-City.mmdb` file is excluded.
 
 Immediate downloads, local storage, WebDAV and S3 support SQLite, MySQL and PostgreSQL. Manual and scheduled backups use the same ZIP format.
+
+### Backup manifest
+
+Each new backup writes `backup-manifest.json` at the ZIP root. The manifest does not list itself or directory entries; `files` is sorted by path and contains every file under `db/` and `template/`. Backups created by older versions have no manifest and remain supported as legacy archives.
 
 - SQLite snapshots include committed WAL data.
 - MySQL and PostgreSQL export application table definitions and data to `db/mysql.sql` or `db/postgresql.sql`. The SQL includes indexes, constraints, and auto-increment or sequence definitions. Import the file with `mysql` or `psql` into an empty database of the same engine. The SQL creates the tables during import. For a dump from `mariadb-dump`, use the MariaDB client or import it with `mysql --binary-mode`. Use the PostgreSQL client version that produced the file or a newer compatible version.
@@ -96,11 +101,43 @@ If an imported AI API Key cannot be decrypted, open `Settings -> AI Assistant` t
 
 When the migration reloads runtime settings, the proxy gateway closes existing connections and starts from the current instance's saved configuration if enabled. After restoring, check that specific-node selections and candidate pools still match the restored nodes.
 
+## Offline restore CLI
+
+After stopping the service, validate and extract a backup ZIP offline. This does not initialize the database or start any service:
+
+```bash
+sublinkpro restore --archive /path/to/sublink-pro-backup-20261228-030000.000000000.zip \
+  --db ./db --template ./template
+```
+
+- `--db` and `--template` default to `./db` and `./template`; `--archive` is required. Failures exit with a non-zero status.
+- Target directories must not exist or must be empty. Use `--force` to overwrite a non-empty target. Target paths cannot be symlinks, and archives with symlinks, path traversal, unknown top-level paths, or entries over the restore limits are rejected.
+- `--force` only replaces files present in the archive and keeps unrelated files already in the target, such as a re-downloaded `GeoLite2-City.mmdb` or extra custom templates. When replacing a SQLite database, stale `-wal`, `-shm`, and `-journal` files for that database are removed so old WAL data cannot interfere with the restore.
+- When `backup-manifest.json` is present, its fields, file list, file sizes, and SHA-256 values must match exactly. Missing files, extra files, or checksum inconsistencies fail the restore. SQLite snapshots are checked with `PRAGMA quick_check`; MySQL and PostgreSQL SQL exports must be non-empty and contain SQL statements but are not imported by the offline command. Use the database migration workflow or the matching database client to import them.
+- Legacy ZIPs without a manifest are still accepted with a warning after entry safety checks only.
+- Extraction writes to a private temporary directory next to the target with mode `0700`. Target files are replaced only after all validation and staging succeed.
+
+## Restore mode
+
+Use `SUBLINK_RESTORE_MODE` to start an isolated instance while verifying restored data. This keeps restored data from immediately starting background jobs or external network activity:
+
+```bash
+SUBLINK_RESTORE_MODE=1 sublinkpro run
+```
+
+- Accepted values are `1`, `true`, `yes`, and `on`, case-insensitive.
+- Restore mode skips the scheduler (including loading jobs from the database), the SOCKS5 gateway, Cloudflare Tunnel auto-start, and the Telegram bot. It also skips GeoIP auto-download, node speed tests and node checks, remote probe agent communication, remote rule-provider refreshes, and external Webhook/Telegram notification dispatch. Blocked operations return an error or log message that mentions restore mode.
+- The Web UI, sign-in, backup import, and manual data edits remain available.
+- Startup logs state that restore mode is active. `GET /api/v1/version` returns `data.restoreMode=true` and adds `restore_mode` to `data.features` without breaking existing fields.
+- After a database migration, runtime refresh in restore mode reloads caches and stops the old proxy gateway, but does not reload scheduler jobs, restart the SOCKS5 gateway, or reconnect Telegram.
+- After verifying the restored data and finishing any imports, remove `SUBLINK_RESTORE_MODE` and restart the instance to resume normal background scheduling and network features.
+
 ## Security
 
 - All backup settings and endpoints are administrator-only and disabled in demo mode.
 - WebDAV passwords and S3 secret access keys are encrypted with the destination's local key, which defaults to the instance API encryption key. API responses omit plaintext secrets.
-- Backups may contain account data, access keys, node credentials, private keys, and other sensitive information.
+- Backups may contain account data, access keys, node credentials, private keys, and other sensitive information. Restrict access to backup directories and remote storage, and encrypt backup files before copying them off-host.
+- Keep explicit decryption and session material such as `SUBLINK_API_ENCRYPTION_KEY` and `SUBLINK_JWT_SECRET` separate from the backup and stored off-host, for example in a password manager. A backup may contain the database copy of the API encryption key, but values supplied through environment variables are not written to the backup. If an explicit environment key differs from the backup's source after restore, encrypted fields such as AI keys and webhooks may be unreadable. Credentials encrypted with the destination's local key, such as probe tokens, may need to be saved again after restoring to another instance.
 - HTTPS is required by default. HTTP is accepted only after an explicit opt-in and should be used only on a trusted isolated network.
 - Loopback, private, and reserved addresses are rejected by default. Explicitly enable private-network access only for a trusted private NAS.
 - Remote clients never follow redirects; same-origin `MKCOL` collection redirects are accepted without a follow-up request. Remote filenames must be a single `.zip` filename.

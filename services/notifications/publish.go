@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sublink/internal/restoremode"
 	"sublink/services/sse"
 	"sublink/utils"
 	"sync"
@@ -41,12 +43,20 @@ func Publish(eventKey string, payload Payload) {
 	enrichedPayload := FillPayloadMeta(eventKey, payload)
 
 	sse.GetSSEBroker().BroadcastJSONEvent("notification", enrichedPayload)
+	if restoremode.Enabled() {
+		utils.Debug("恢复模式：已跳过通知外部派发 (%s)", eventKey)
+		return
+	}
 	for _, dispatch := range asyncDispatchers {
 		go dispatch(eventKey, enrichedPayload)
 	}
 }
 
 func TriggerWebhook(eventKey string, payload Payload) {
+	if restoremode.Enabled() {
+		utils.Warn("恢复模式：已跳过 Webhook 通知 (%s)", eventKey)
+		return
+	}
 	configs, err := ListWebhookConfigs()
 	if err != nil {
 		utils.Warn("加载 Webhook 配置失败: %v", err)
@@ -93,6 +103,9 @@ func SendWebhook(config *WebhookConfig, payload Payload) error {
 }
 
 func sendWebhook(ctx context.Context, config *WebhookConfig, payload Payload) error {
+	if restoremode.Enabled() {
+		return errors.New("恢复模式禁止发送 Webhook 通知")
+	}
 	enrichedPayload := FillPayloadMeta(payload.Event, payload)
 	data := map[string]any{
 		"event":        enrichedPayload.Event,
@@ -152,6 +165,10 @@ func sendWebhook(ctx context.Context, config *WebhookConfig, payload Payload) er
 }
 
 func TriggerTelegram(eventKey string, payload Payload) {
+	if restoremode.Enabled() {
+		utils.Warn("恢复模式：已跳过 Telegram 通知 (%s)", eventKey)
+		return
+	}
 	if telegramSender == nil {
 		return
 	}

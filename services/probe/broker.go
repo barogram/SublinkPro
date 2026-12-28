@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"sublink/internal/probewire"
+	"sublink/internal/restoremode"
 	"sublink/models"
 	"sync"
 	"time"
@@ -153,6 +154,9 @@ func Authenticate(key string) int {
 }
 
 func Exchange(id int, m probewire.Message) (probewire.Batch, error) {
+	if restoremode.Enabled() {
+		return probewire.Batch{}, errors.New("恢复模式禁止检测端通信")
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if id <= 0 || len(m.Platform) > 64 {

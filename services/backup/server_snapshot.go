@@ -42,7 +42,7 @@ func createServerSnapshot(ctx context.Context, dir string) (*archiveSnapshot, er
 	if closeErr != nil {
 		return nil, closeErr
 	}
-	return &archiveSnapshot{path: path, relative: name, sqliteRelative: "sublink.db"}, nil
+	return &archiveSnapshot{path: path, relative: name, sqliteRelative: "sublink.db", dialect: database.Dialect}, nil
 }
 
 // MaterializeServerDump prepares a source for the existing migration pipeline.

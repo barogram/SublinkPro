@@ -59,9 +59,14 @@ ZIP 与本地即时下载的备份包含相同内容：
 
 - `db/`：当前数据目录和数据库快照；
 - `template/`：模板目录；
+- `backup-manifest.json`：根目录校验清单，记录格式版本、应用版本、创建时间、数据库类型、数据库文件路径，以及其余每个文件的大小和 SHA-256；
 - 不包含可重新下载的 `GeoLite2-City.mmdb`。
 
 即时下载、服务器本地、WebDAV 和 S3 备份都支持 SQLite、MySQL 和 PostgreSQL。手动和定时备份使用相同的 ZIP 格式。
+
+### 备份校验清单
+
+每次生成备份时都会在 ZIP 根目录写入 `backup-manifest.json`。校验清单本身不计入 `files` 列表，目录条目也不会列出；`files` 按路径排序，包含 `db/` 和 `template/` 下的全部文件。较旧版本生成的备份没有该清单，仍按旧格式兼容处理。
 
 - SQLite 快照包含已提交的 WAL 数据。
 - MySQL 和 PostgreSQL 分别将应用表结构和数据导出为 `db/mysql.sql` 和 `db/postgresql.sql`。SQL 包含索引、约束、自增或序列定义。手动恢复时，可用 `mysql` 或 `psql` 导入同类型的空数据库，SQL 会创建所需的表。用 `mariadb-dump` 生成的文件可用 MariaDB 客户端导入，也可用 `mysql --binary-mode`。PostgreSQL 手动恢复建议使用与导出工具相同或更新的兼容客户端。
@@ -102,11 +107,43 @@ MySQL 使用 `mysqldump` 或 `mariadb-dump` 导出表结构和数据。PostgreSQ
 
 迁移任务重新加载运行设置时，代理网关会断开现有连接，并在已启用的情况下按当前实例保存的配置重新启动。恢复后请核对指定节点和候选池是否仍与恢复后的节点匹配。
 
+## 离线恢复 CLI
+
+停止服务后，可以直接用二进制离线校验并解压备份 ZIP，不初始化数据库，也不启动服务：
+
+```bash
+sublinkpro restore --archive /path/to/sublink-pro-backup-20261228-030000.000000000.zip \
+  --db ./db --template ./template
+```
+
+- `--db` 和 `--template` 默认分别为 `./db` 和 `./template`；`--archive` 必填。失败时退出码非 0。
+- 目标目录必须不存在或为空；覆盖非空目录需显式加 `--force`。目标目录不能是符号链接，归档内出现符号链接、路径穿越、未知顶层路径或超限条目会被拒绝。
+- `--force` 只替换归档内存在的文件，不删除目标目录里归档外的其他文件，例如重新下载的 `GeoLite2-City.mmdb` 或其他自定义模板。替换 SQLite 数据库时，会清理目标中同一数据库的旧 `-wal`、`-shm`、`-journal` 附属文件，避免旧 WAL 干扰恢复结果。
+- 有 `backup-manifest.json` 时，会严格核对清单字段、文件列表、文件大小和 SHA-256，缺少清单内文件、出现清单外文件或校验不一致都会失败。SQLite 快照会执行 `PRAGMA quick_check`；MySQL 和 PostgreSQL 的 SQL 导出只校验非空且包含 SQL 语句，不在离线恢复中执行导入，仍需通过应用的数据库迁移流程或对应客户端导入。
+- 旧版没有校验清单的 ZIP 仍可恢复，但只做条目安全校验，并在结果中输出警告。
+- 解压先写入目标同级的私有临时目录（权限 `0700`），全部校验通过后才替换目标文件。
+
+## 恢复模式
+
+完成恢复或导入不确定数据时，可以用环境变量 `SUBLINK_RESTORE_MODE` 启动受限实例，避免恢复数据立即触发后台任务或外部访问：
+
+```bash
+SUBLINK_RESTORE_MODE=1 sublinkpro run
+```
+
+- 支持 `1`、`true`、`yes`、`on`，大小写不敏感。
+- 恢复模式下不启动定时任务（也不从数据库加载任务）、SOCKS5 网关、Cloudflare Tunnel 自动启动和 Telegram 机器人；同时跳过 GeoIP 自动下载、节点测速与节点检测、远端检测端通信、远程规则集刷新，以及 Webhook/Telegram 等外部通知派发。相关操作会返回包含“恢复模式”的错误或日志。
+- Web 管理界面、登录、备份导入和手动数据编辑保持可用。
+- 启动日志会明确提示恢复模式；`GET /api/v1/version` 返回的 `data.restoreMode` 为 `true`，且 `data.features` 包含 `restore_mode`，现有字段保持兼容。
+- 恢复模式下执行数据库迁移后的运行时刷新只重载缓存并停止旧代理网关，不会重载定时任务、重启 SOCKS5 网关或重连 Telegram。
+- 核对恢复结果并完成必要导入后，移除 `SUBLINK_RESTORE_MODE` 并重启实例，恢复正常的后台调度和网络功能。
+
 ## 安全说明
 
 - 所有备份设置和接口仅管理员可用，演示模式下禁用。
 - WebDAV 密码和 S3 Secret Access Key 使用目标实例的本地密钥加密，默认使用实例 API 加密密钥。API 不回传明文密码或 Secret Access Key。
-- 备份可能包含账号数据、AccessKey、节点凭据、私钥及其他敏感内容。
+- 备份可能包含账号数据、AccessKey、节点凭据、私钥及其他敏感内容。请限制备份目录和远程存储的访问权限，离机保管时同时加密备份文件。
+- 将显式设置的 `SUBLINK_API_ENCRYPTION_KEY`、`SUBLINK_JWT_SECRET` 等解密与会话材料与备份分开、离机保存（例如密码管理器），不要只放在备份文件或备份目录中。备份可能包含数据库内的 API 加密密钥副本，但环境变量覆盖的密钥不会写入备份；恢复后若显式环境变量与备份来源不一致，AI Key、Webhook 等加密字段可能无法解密。探针令牌等使用目标实例本地密钥的凭据在跨实例恢复后如无法解密，需要重新保存。
 - 默认要求 HTTPS。只有显式启用后才允许 HTTP；明文 HTTP 仅应在可信、隔离的内网中使用。
 - 默认拒绝回环、私网和保留地址。连接可信内网 NAS 时，需要显式启用“允许访问私有网络”。
 - 客户端不会跟随重定向；同源的 `MKCOL` 目录重定向可直接接受，但不会向新地址发送请求。远程文件名必须是单个 `.zip` 文件名。

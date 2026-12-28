@@ -80,5 +80,5 @@ func createSQLiteArchiveSnapshot(ctx context.Context, dbRoot, dir string) (*arch
 	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
 		return nil, fmt.Errorf("创建 SQLite 一致性快照失败: %w", err)
 	}
-	return &archiveSnapshot{path: path, relative: relative, sqliteRelative: relative}, nil
+	return &archiveSnapshot{path: path, relative: relative, sqliteRelative: relative, dialect: database.DialectSQLite}, nil
 }

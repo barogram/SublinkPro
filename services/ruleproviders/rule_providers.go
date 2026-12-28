@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"sublink/internal/restoremode"
 	"sublink/models"
 )
 
@@ -307,6 +308,9 @@ type RefreshSummary struct {
 var refreshAllMu sync.Mutex
 
 func RefreshAll(ctx context.Context, dueOnly bool) (RefreshSummary, error) {
+	if restoremode.Enabled() {
+		return RefreshSummary{}, errors.New("恢复模式禁止刷新远程规则集")
+	}
 	client := newHTTPClient()
 	defer client.CloseIdleConnections()
 	return refreshAll(ctx, dueOnly, client)

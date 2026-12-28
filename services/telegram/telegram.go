@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sublink/internal/restoremode"
 	"sublink/models"
 	"sublink/services/notifications"
 	"sublink/utils"
@@ -66,6 +67,10 @@ func GetBot() *TelegramBot {
 
 // InitBot 初始化 Telegram 机器人
 func InitBot() error {
+	if restoremode.Enabled() {
+		utils.Info("恢复模式：已跳过 Telegram 机器人初始化")
+		return nil
+	}
 	// 启动后台监控协程
 	go connectionMonitor()
 	return nil
@@ -174,6 +179,9 @@ func SaveConfig(config *Config) error {
 
 // StartBot 启动机器人
 func StartBot(config *Config) error {
+	if restoremode.Enabled() {
+		return fmt.Errorf("恢复模式禁止启动 Telegram 机器人")
+	}
 	botMutex.Lock()
 	defer botMutex.Unlock()
 
@@ -654,6 +662,9 @@ func GetStatus() map[string]any {
 
 // Reconnect 重连机器人
 func Reconnect() error {
+	if restoremode.Enabled() {
+		return fmt.Errorf("恢复模式禁止重连 Telegram 机器人")
+	}
 	config, err := LoadConfig()
 	if err != nil {
 		return err
@@ -668,6 +679,9 @@ func Reconnect() error {
 
 // CreateTestBot 创建临时测试机器人（不启动长轮询）
 func CreateTestBot(config *Config) (*TelegramBot, error) {
+	if restoremode.Enabled() {
+		return nil, fmt.Errorf("恢复模式禁止测试 Telegram 机器人")
+	}
 	// 创建 HTTP 客户端（可能带代理）
 	client, _, err := utils.CreateProxyHTTPClient(config.UseProxy, config.ProxyLink, 30*time.Second)
 	if err != nil {

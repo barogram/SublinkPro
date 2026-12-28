@@ -104,6 +104,12 @@ GET	/api/v1/node-check/profiles/:id	GetNodeCheckProfile	node-check	partial	node_
 PUT	/api/v1/node-check/profiles/:id	UpdateNodeCheckProfile	node-check	partial	node_check_profiles_save	node_checks:write	TestMCPAdministrationTools
 POST	/api/v1/node-check/profiles/:id/run	RunNodeCheckWithProfile	node-check	tool	node_checks_run	node_checks:write	TestMCPAdministrationTools
 POST	/api/v1/node-check/run	RunNodeCheck	node-check	tool	node_checks_run	node_checks:write	TestMCPAdministrationTools
+GET	/api/v1/node-check/catalog	GetServiceCatalog	node-check	web	/node-check?tab=catalog	node_checks:read	TestMCPAdministrationTools
+GET	/api/v1/node-check/catalog/versions	ListServiceCatalogVersions	node-check	web	/node-check?tab=catalog	node_checks:read	TestMCPAdministrationTools
+GET	/api/v1/node-check/catalog/version/:version	GetServiceCatalogVersion	node-check	web	/node-check?tab=catalog	node_checks:read	TestMCPAdministrationTools
+PUT	/api/v1/node-check/catalog/policy	SaveServiceCatalogPolicy	node-check	web	/node-check?tab=catalog	node_checks:write	TestMCPAdministrationTools
+POST	/api/v1/node-check/catalog/preview	PreviewServiceCatalog	node-check	web	/node-check?tab=catalog	node_checks:write	TestMCPAdministrationTools
+POST	/api/v1/node-check/catalog/publish	PublishServiceCatalog	node-check	web	/node-check?tab=catalog	node_checks:write	TestMCPAdministrationTools
 POST	/api/v1/nodes/add	NodeAdd	models.Node	tool	nodes_import	nodes:write	TestMCPWriteModules
 DELETE	/api/v1/nodes/batch-delete	NodeBatchDel	models.Node	tool	nodes_delete	nodes:write	TestMCPWriteModules
 POST	/api/v1/nodes/batch-fill-country	NodeBatchFillCountry	models.Node	tool	nodes_fill_country	nodes:write	TestMCPExpandedCoverage

@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -857,7 +858,32 @@ func (sub *Subcription) GetSub(clientType string) error {
 	// 执行节点过滤脚本
 	sub.Nodes = sub.ApplyNodeFilterScripts(sub.Nodes, scriptsWithSort, clientType)
 
+	// 可选：按已发布的服务名单展开别名（仅当订阅配置 service_catalog=true）。
+	if subscriptionServiceCatalogEnabled(sub.Config) {
+		expanded, found, err := ExpandServiceCatalogNodes(sub.Nodes)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return errors.New("服务名单尚未发布")
+		}
+		sub.Nodes = expanded
+	}
+
 	return nil
+}
+
+func subscriptionServiceCatalogEnabled(raw string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return false
+	}
+	var config struct {
+		ServiceCatalog bool `json:"service_catalog"`
+	}
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		return false
+	}
+	return config.ServiceCatalog
 }
 
 func resolveAirportNodesForSubscription(airportID int) ([]Node, error) {

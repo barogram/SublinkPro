@@ -817,6 +817,21 @@ Example independent job:
 
 Compatibility-job updates retain the original profile ID and support only scheduled trigger, source groups and tags; name follows the profile. Create an independent job for pre-update orchestration. Profile-only PUT can omit `enabled`, `cronExpr`, `groups` and `tags` without clearing compatibility scheduling/scope.
 
+### Service catalog and quality lists
+
+All routes require authentication under the same node-check group; mutations are demo-restricted.
+
+- **GET** `/node-check/catalog` → `{policy, active}`. `active` is `null` or `{version, active, createdAt, createdBy, summary}`.
+- **PUT** `/node-check/catalog/policy` — **JSON** `ServiceCatalogPolicy` (speed floor in `minSpeedKiBps`, cache ages in hours, services with provider requirements, naming patterns, lock sources/groups/tags, region names/order). Returns the normalized policy.
+- **POST** `/node-check/catalog/preview` — **JSON** optional `{"policy": {...}}`; evaluates all committed nodes without saving a snapshot and returns `{policy, generatedAt, summary, entries}`.
+- **POST** `/node-check/catalog/publish` — **JSON** optional `{"policy": {...}}`; saves the normalized policy and stores an immutable active catalog version (previous versions remain readable). Requires an authenticated username as `createdBy`.
+- **GET** `/node-check/catalog/versions` → version metadata list (newest first, no entries).
+- **GET** `/node-check/catalog/version/{version}` → stored `policy`, `summary`, and `entries`.
+
+A line qualifies with successful connectivity and a fresh speed result at or above `minSpeedKiBps` (KiB/s; `256 KiB/s = 0.25 MiB/s`, equality passes). Service entries require fresh unlock evidence (`available`) from the declared primary/support providers; providers in `nonCNProviders` must also report a non-CN region. Generic entries name every qualified line once; each enabled service adds one name per eligible line with numbering reset per `(region, service)` pair and shared by locked and normal lines. Each entry includes `lineId`, a connection `fingerprint`, display fields (`name`, `service`, `region`, `exitType`, `locked`, `index`) and redacted `evidence`; no links or credentials are returned.
+
+Set `"service_catalog": true` in a subscription's JSON `Config` to render the active catalog instead of the raw filtered node list. Expansion keeps only lines whose connection fingerprint still matches the published entry, skipping changed or removed lines (fail-closed: publishing a catalog is required first). Catalog mode is off by default and does not change existing subscriptions.
+
 `POST /node-check/run` additionally accepts `scope: "nodes"` (nonempty existing `nodeIds`), `scope: "all"`, or `scope: "filtered"` with nonempty `groups`/`tags`. Omitted scope preserves the legacy range behavior; the node UI always sends explicit selected-node scope. Results and task history remain on the existing node and task endpoints.
 
 ---

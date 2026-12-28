@@ -550,8 +550,24 @@ type QualityCheckResult struct {
 	FraudScore    int    `json:"fraudScore"`
 	Status        string `json:"status"`
 	Family        string `json:"family"`
+	ExitType      string `json:"exitType,omitempty"`
 	IP            string `json:"ip,omitempty"`
 	Reason        string `json:"reason,omitempty"`
+}
+
+// normalizeQualityExitType accepts only explicit exit classifications from a
+// quality provider. Missing or unknown values stay empty instead of guessed.
+func normalizeQualityExitType(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "residential", "home", "家宽", "住宅":
+		return models.QualityExitResidential
+	case "business", "commercial", "enterprise", "商业", "企业":
+		return models.QualityExitBusiness
+	case "datacenter", "hosting", "idc", "机房", "数据中心":
+		return models.QualityExitDatacenter
+	default:
+		return ""
+	}
 }
 
 func fetchQuality(proxyAdapter constant.Proxy, qualityURL string) *QualityCheckResult {
@@ -592,6 +608,8 @@ func fetchQuality(proxyAdapter constant.Proxy, qualityURL string) *QualityCheckR
 		IsBroadcast   *bool  `json:"isBroadcast"`
 		IsResidential *bool  `json:"isResidential"`
 		FraudScore    *int   `json:"fraudScore"`
+		ExitType      string `json:"exitType"`
+		ExitTypeSnake string `json:"exit_type"`
 	}
 	if err := json.Unmarshal(body, &apiResp); err != nil {
 		utils.Debug("节点质量检测: 解析响应失败: %v", err)
@@ -622,12 +640,17 @@ func fetchQuality(proxyAdapter constant.Proxy, qualityURL string) *QualityCheckR
 		}
 	}
 
+	exitType := normalizeQualityExitType(apiResp.ExitType)
+	if exitType == "" {
+		exitType = normalizeQualityExitType(apiResp.ExitTypeSnake)
+	}
 	return &QualityCheckResult{
 		IsBroadcast:   *apiResp.IsBroadcast,
 		IsResidential: *apiResp.IsResidential,
 		FraudScore:    *apiResp.FraudScore,
 		Status:        models.QualityStatusSuccess,
 		Family:        qualityFamily,
+		ExitType:      exitType,
 		IP:            resultIP,
 	}
 }

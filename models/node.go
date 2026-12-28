@@ -30,6 +30,7 @@ type Node struct {
 	LinkName           string //节点原始名称
 	NameMode           string `gorm:"size:16;default:'link'"` // 节点出站名称模式：link=使用原始名称，remark=使用备注名称
 	EffectiveNameValue string `gorm:"-" json:"-"`             // 节点实际出站名称，仅用于运行时响应/脚本上下文
+	CatalogName        string `gorm:"-" json:"-"`             // 服务名单发布时预计算的输出名称；仅渲染期使用
 	Protocol           string `gorm:"size:32;index"`          //协议类型 (vmess, vless, trojan, ss 等)
 	LinkAddress        string //节点原始地址
 	LinkHost           string //节点原始Host
@@ -58,6 +59,7 @@ type Node struct {
 	FraudScore         int       `gorm:"default:-1"`    // 欺诈评分（0-100，-1表示未检测）
 	QualityStatus      string    `gorm:"size:32;default:'untested'"`
 	QualityFamily      string    `gorm:"size:16;default:''"`
+	QualityExitType    string    `gorm:"size:16;default:''"` // 已核实的出口类型: residential / business / datacenter
 	UnlockSummary      string    `gorm:"type:text"`
 	UnlockCheckAt      string
 }
@@ -115,6 +117,11 @@ const (
 
 	QualityFamilyIPv4 = "ipv4"
 	QualityFamilyIPv6 = "ipv6"
+
+	// QualityExitType 只记录质量接口明确给出、或由质量检查结果推导的出口类型。
+	QualityExitResidential = "residential"
+	QualityExitBusiness    = "business"
+	QualityExitDatacenter  = "datacenter"
 )
 
 // nodeCache 使用新的泛型缓存，支持二级索引
@@ -552,7 +559,7 @@ func (node *Node) Update(writeDialer bool) error {
 
 // UpdateSpeed 更新节点测速结果
 func (node *Node) UpdateSpeed() error {
-	err := database.DB.Model(node).Select("Speed", "SpeedStatus", "LinkCountry", "LandingIP", "DelayTime", "DelayStatus", "LatencyCheckAt", "SpeedCheckAt", "IsBroadcast", "IsResidential", "FraudScore", "QualityStatus", "QualityFamily", "UnlockSummary", "UnlockCheckAt").Updates(node).Error
+	err := database.DB.Model(node).Select("Speed", "SpeedStatus", "LinkCountry", "LandingIP", "DelayTime", "DelayStatus", "LatencyCheckAt", "SpeedCheckAt", "IsBroadcast", "IsResidential", "FraudScore", "QualityStatus", "QualityFamily", "QualityExitType", "UnlockSummary", "UnlockCheckAt").Updates(node).Error
 	if err != nil {
 		return err
 	}
@@ -571,6 +578,7 @@ func (node *Node) UpdateSpeed() error {
 		cachedNode.FraudScore = node.FraudScore
 		cachedNode.QualityStatus = node.QualityStatus
 		cachedNode.QualityFamily = node.QualityFamily
+		cachedNode.QualityExitType = node.QualityExitType
 		cachedNode.UnlockSummary = node.UnlockSummary
 		cachedNode.UnlockCheckAt = node.UnlockCheckAt
 		nodeCache.Set(node.ID, cachedNode)
@@ -595,6 +603,7 @@ type SpeedTestResult struct {
 	FraudScore      int  // 欺诈评分（0-100，-1=未检测）
 	QualityStatus   string
 	QualityFamily   string
+	QualityExitType string
 	UnlockSummary   string
 	UnlockCheckAt   string
 }
@@ -692,6 +701,7 @@ var speedResultFields = []speedResultField{
 	{"fraud_score", func(r SpeedTestResult) string { return fmt.Sprintf("%d", r.FraudScore) }},
 	{"quality_status", func(r SpeedTestResult) string { return fmt.Sprintf("'%s'", escapeSQL(r.QualityStatus)) }},
 	{"quality_family", func(r SpeedTestResult) string { return fmt.Sprintf("'%s'", escapeSQL(r.QualityFamily)) }},
+	{"quality_exit_type", func(r SpeedTestResult) string { return fmt.Sprintf("'%s'", escapeSQL(r.QualityExitType)) }},
 	{"unlock_summary", func(r SpeedTestResult) string { return fmt.Sprintf("'%s'", escapeSQL(r.UnlockSummary)) }},
 	{"unlock_check_at", func(r SpeedTestResult) string { return fmt.Sprintf("'%s'", escapeSQL(r.UnlockCheckAt)) }},
 }
@@ -771,6 +781,7 @@ func batchUpdateNodeCache(chunk []SpeedTestResult, skipSpeed bool) {
 			cachedNode.FraudScore = r.FraudScore
 			cachedNode.QualityStatus = r.QualityStatus
 			cachedNode.QualityFamily = r.QualityFamily
+			cachedNode.QualityExitType = r.QualityExitType
 			cachedNode.UnlockSummary = r.UnlockSummary
 			cachedNode.UnlockCheckAt = r.UnlockCheckAt
 			nodeCache.Set(r.NodeID, cachedNode)
@@ -784,18 +795,19 @@ func fallbackToIndividualSpeedUpdate(chunk []SpeedTestResult, skipSpeed bool) in
 	successCount := 0
 	for _, r := range chunk {
 		updates := map[string]any{
-			"delay_time":       r.DelayTime,
-			"delay_status":     r.DelayStatus,
-			"latency_check_at": r.LatencyCheckAt,
-			"link_country":     r.LinkCountry,
-			"landing_ip":       r.LandingIP,
-			"is_broadcast":     r.IsBroadcast,
-			"is_residential":   r.IsResidential,
-			"fraud_score":      r.FraudScore,
-			"quality_status":   r.QualityStatus,
-			"quality_family":   r.QualityFamily,
-			"unlock_summary":   r.UnlockSummary,
-			"unlock_check_at":  r.UnlockCheckAt,
+			"delay_time":        r.DelayTime,
+			"delay_status":      r.DelayStatus,
+			"latency_check_at":  r.LatencyCheckAt,
+			"link_country":      r.LinkCountry,
+			"landing_ip":        r.LandingIP,
+			"is_broadcast":      r.IsBroadcast,
+			"is_residential":    r.IsResidential,
+			"fraud_score":       r.FraudScore,
+			"quality_status":    r.QualityStatus,
+			"quality_family":    r.QualityFamily,
+			"quality_exit_type": r.QualityExitType,
+			"unlock_summary":    r.UnlockSummary,
+			"unlock_check_at":   r.UnlockCheckAt,
 		}
 		if !skipSpeed {
 			updates["speed"] = r.Speed
@@ -828,6 +840,7 @@ func fallbackToIndividualSpeedUpdate(chunk []SpeedTestResult, skipSpeed bool) in
 			cachedNode.FraudScore = r.FraudScore
 			cachedNode.QualityStatus = r.QualityStatus
 			cachedNode.QualityFamily = r.QualityFamily
+			cachedNode.QualityExitType = r.QualityExitType
 			cachedNode.UnlockSummary = r.UnlockSummary
 			cachedNode.UnlockCheckAt = r.UnlockCheckAt
 			nodeCache.Set(r.NodeID, cachedNode)

@@ -48,6 +48,12 @@ func BuildNodeNamePlan(nodes []Node, nodeNamePreprocess string, nodeNameRule str
 	for nodeIndex, node := range nodes {
 		links := SplitNodeOutputLinks(node.Link)
 		plan.SplitNames[nodeIndex] = make([]string, len(links))
+		if node.CatalogName != "" {
+			for linkIndex := range links {
+				plan.setName(nodeIndex, linkIndex, node.ID, node.CatalogName)
+			}
+			continue
+		}
 		if rule.empty() {
 			name := node.EffectiveName()
 			for linkIndex := range links {
@@ -102,6 +108,9 @@ func BuildNodeNamePlan(nodes []Node, nodeNamePreprocess string, nodeNameRule str
 
 // BuildNodeExportName renders one node name with the current rename variables.
 func BuildNodeExportName(node Node, processedLinkName string, nodeNameRule string, protocolName string, index int, duplicateIndex int) string {
+	if node.CatalogName != "" {
+		return node.CatalogName
+	}
 	rule, _ := compileNodeNameRule(nodeNameRule)
 	if rule.empty() {
 		return node.EffectiveName()

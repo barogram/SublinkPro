@@ -4288,21 +4288,34 @@
       "bandwagonhost": {
         "title": "BandwagonHost",
         "description": "Premium routes with multiple data centers and CN2 GIA options.",
-        "highlights": ["Multiple VPS locations", "CN2 GIA route options", "High-quality route servers"],
+        "highlights": [
+          "Multiple VPS locations",
+          "CN2 GIA route options",
+          "High-quality route servers"
+        ],
         "ctaLabel": "View plans",
         "tag": "VPS recommended"
       },
       "vultr": {
         "title": "Vultr",
         "description": "Many regions with hourly billing and flexible IP or region changes.",
-        "highlights": ["Many regions", "Hourly billing", "Low-cost stable plans", "IPv6-only options"],
+        "highlights": [
+          "Many regions",
+          "Hourly billing",
+          "Low-cost stable plans",
+          "IPv6-only options"
+        ],
         "ctaLabel": "View plans",
         "tag": "VPS"
       },
       "aliyun": {
         "title": "Aliyun",
         "description": "99 RMB per year server offers for new purchase and renewal.",
-        "highlights": ["China-based deployment and testing", "99 RMB/year new purchase and renewal", "Discount coupons available"],
+        "highlights": [
+          "China-based deployment and testing",
+          "99 RMB/year new purchase and renewal",
+          "Discount coupons available"
+        ],
         "ctaLabel": "View offers",
         "tag": "Cloud service"
       }
@@ -4998,7 +5011,8 @@
     "title": "Detection center",
     "tabs": {
       "plans": "Detection plans",
-      "jobs": "Automatic jobs"
+      "jobs": "Automatic jobs",
+      "catalog": "Service catalog"
     },
     "newPlan": "New plan",
     "newJob": "New job",
@@ -5051,7 +5065,59 @@
     "operationFailed": "Operation failed",
     "editPlan": "Edit detection plan",
     "planName": "Plan name",
-    "emptyPlans": "No detection plans"
+    "emptyPlans": "No detection plans",
+    "catalog": {
+      "loadFailed": "Failed to load service catalog",
+      "empty": "No service catalog has been configured or published",
+      "policy": "Filter and naming policy",
+      "minSpeed": "Minimum speed (KiB/s)",
+      "minSpeedHint": "0 disables the speed floor; 256 KiB/s equals 0.25 MiB/s",
+      "speedAge": "Speed validity (hours)",
+      "unlockAge": "Unlock evidence validity (hours)",
+      "services": "Enabled services",
+      "preview": "Preview",
+      "publish": "Publish version",
+      "confirmPublish": "Generate and publish a new service catalog version with this policy?",
+      "previewDone": "Preview generated",
+      "previewResult": "Preview: {{generic}} generic entries, {{service}} service entries",
+      "published": "Service catalog published",
+      "service": "Service",
+      "actualLines": "Qualified lines",
+      "entryCount": "Service entries",
+      "missing": "Missing",
+      "manualOnly": "Manual candidates",
+      "entries": "Catalog entries",
+      "version": "Version",
+      "active": "active",
+      "serviceFilter": "Catalog scope",
+      "allEntries": "All entries",
+      "generic": "Generic nodes",
+      "noEntries": "No catalog entries",
+      "name": "Name",
+      "region": "Region",
+      "exitType": "Exit type",
+      "lineId": "Line ID",
+      "index": "Index",
+      "locked": "Owned",
+      "showLimit": "Showing first {{limit}} of {{total}} entries",
+      "counts": {
+        "totalLines": "All lines",
+        "qualified": "Qualified",
+        "lowSpeed": "Below floor",
+        "notMeasured": "Not measured",
+        "staleSpeed": "Speed stale",
+        "unreachable": "Unreachable",
+        "isolated": "Isolated",
+        "genericEntries": "Generic entries",
+        "serviceEntries": "Service entries",
+        "totalEntries": "Total entries"
+      },
+      "exitTypes": {
+        "residential": "Residential",
+        "business": "Business",
+        "datacenter": "Datacenter"
+      }
+    }
   },
   "ruleProviders": {
     "actions": "Actions",

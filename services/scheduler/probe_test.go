@@ -103,3 +103,25 @@ func TestRemoteFailureClassification(t *testing.T) {
 		t.Fatal("accepted a failed download batch")
 	}
 }
+
+func TestRemoteChecksIsolatesChainLinesInsteadOfAbortingBatch(t *testing.T) {
+	nodes := []models.Node{
+		{ID: 1, Link: "ss://fixture", DialerProxyMode: models.NodeDialerTestOnly},
+		{ID: 2, Link: "ss://fixture-2", DialerProxyNodeID: 999},
+	}
+	run, err := remoteChecks(t.Context(), &probe.Session{}, nodes, map[int]int{}, false)
+	if err != nil {
+		t.Fatalf("remoteChecks returned error: %v", err)
+	}
+	for _, node := range nodes {
+		if !run.localOnly[node.ID] || run.usesRemote(node.ID) {
+			t.Fatalf("node %d should be routed locally", node.ID)
+		}
+		if got := run.failureStatus(node.ID, true); got != "error" {
+			t.Fatalf("local invalid dialer status = %q, want error", got)
+		}
+		if got := run.failureStatus(node.ID, false); got != "timeout" {
+			t.Fatalf("local failure status = %q, want timeout", got)
+		}
+	}
+}

@@ -31,7 +31,6 @@ type catalogLine struct {
 	region   string
 	exitType string
 	locked   bool
-	indexed  bool
 }
 
 func parseNodeCheckTime(value string) (time.Time, bool) {

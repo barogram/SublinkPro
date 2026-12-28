@@ -43,6 +43,7 @@ concurrency:
 
 jobs:
   build-frontend:
+    if: github.repository == 'ZeroDeng01/sublinkPro'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -95,6 +96,7 @@ jobs:
           retention-days: 1
 
   backend-quality:
+    if: github.repository == 'ZeroDeng01/sublinkPro'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -119,7 +121,7 @@ jobs:
         run: go test ./...
 
   prepare-preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'ZeroDeng01/sublinkPro' && github.ref == 'refs/heads/main'
     needs: [build-frontend, backend-quality]
     runs-on: ubuntu-latest
     permissions:
@@ -143,6 +145,7 @@ jobs:
   build-go-binaries:
     needs: [build-frontend, backend-quality, prepare-preview]
     if: >-
+      github.repository == 'ZeroDeng01/sublinkPro' &&
       !cancelled() && needs.build-frontend.result == 'success' && needs.backend-quality.result == 'success' &&
       (github.ref != 'refs/heads/main' || needs.prepare-preview.result == 'success')
     runs-on: ubuntu-latest
@@ -252,7 +255,7 @@ jobs:
   merge-binaries:
     needs: build-go-binaries
     # The optional prepare-preview job is skipped on dev and stable tags.
-    if: ${{ !cancelled() && needs.build-go-binaries.result == 'success' }}
+    if: ${{ github.repository == 'ZeroDeng01/sublinkPro' && !cancelled() && needs.build-go-binaries.result == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       dev_sha: ${{ steps.dev.outputs.sha }}
@@ -317,6 +320,7 @@ jobs:
   release:
     needs: [merge-binaries, prepare-preview, build-docker]
     if: >-
+      github.repository == 'ZeroDeng01/sublinkPro' &&
       !cancelled() && needs.merge-binaries.result == 'success' && needs.build-docker.result == 'success' &&
       (github.ref_type == 'tag' || (github.ref == 'refs/heads/main' &&
        needs.prepare-preview.outputs.published == 'false'))
@@ -377,6 +381,7 @@ jobs:
   build-docker:
     needs: [merge-binaries, prepare-preview]
     if: >-
+      github.repository == 'ZeroDeng01/sublinkPro' &&
       !cancelled() && needs.merge-binaries.result == 'success' &&
       ((github.ref == 'refs/heads/dev' && needs.merge-binaries.outputs.dev_sha == github.sha) || github.ref_type == 'tag' ||
        (github.ref == 'refs/heads/main' && needs.prepare-preview.result == 'success' &&
@@ -439,6 +444,7 @@ jobs:
   publish-preview-alias:
     needs: [prepare-preview, release]
     if: >-
+      github.repository == 'ZeroDeng01/sublinkPro' &&
       !cancelled() && github.ref == 'refs/heads/main' && needs.prepare-preview.result == 'success' &&
       (needs.release.result == 'success' || needs.prepare-preview.outputs.published == 'true')
     runs-on: ubuntu-latest

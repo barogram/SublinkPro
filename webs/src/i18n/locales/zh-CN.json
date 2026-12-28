@@ -4379,6 +4379,7 @@
     "githubRepo": "GitHub 仓库",
     "channel": {
       "dev": "开发版",
+      "enhanced": "增强版",
       "preview": "预发布",
       "stable": "稳定版"
     },

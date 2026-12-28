@@ -4,6 +4,9 @@
 
 # Installation Guide
 
+> [!NOTE]
+> This repository is the enhanced fork. Start with the [Enhanced Fork Installation and Upgrades guide](enhanced-install.md) when using the enhanced edition; the upstream installation, update, and uninstall instructions are preserved below.
+
 This document explains how to install, update, and uninstall SublinkPro.
 
 ## Choose a version

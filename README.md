@@ -39,6 +39,17 @@
 
 简体中文 | [English](README.en.md)
 
+> [!IMPORTANT]
+> **这是 SublinkPro 的增强版 Fork（`barogram/SublinkPro`）**，默认分支为 `enhanced`，并定期同步上游 [ZeroDeng01/sublinkPro](https://github.com/ZeroDeng01/sublinkPro)。
+>
+> - 首次安装、升级、回退与从上游迁移：请先阅读 **[增强版安装与升级指南](docs/user/enhanced-install.zh-CN.md)**（[English](docs/user/enhanced-install.md)）。
+> - 增强版镜像发布在 GHCR：`ghcr.io/barogram/sublinkpro:<tag>`，可选检测端 `ghcr.io/barogram/slprobe:<tag>`（`linux/amd64`、`linux/arm64`）。当前固定版本为 `v1.3.3-enhanced.3`。
+> - 正式发行只由不可移动标签 `v*-enhanced.<N>` 触发，分支/PR 推送只做验证。`latest` 仅为便捷别名；固定版本或回退请使用标签或 Release 说明中的 `@sha256:...` 摘要。
+> - Linux 二进制安装：`sudo sh install-enhanced.sh --version v1.3.3-enhanced.3`。
+> - 增强版数据库与上游项目不兼容，请勿混用或覆盖数据库。本项目基于上游 SublinkPro 及其开源上游修改，沿用 MIT 许可证并保留原署名与致谢。
+>
+> 下方保留上游 README 的介绍、功能列表、文档导航和原版安装说明；增强版用户请优先按上方指南操作。
+
 ---
 
 ## 📖 项目简介
@@ -98,6 +109,9 @@ SublinkPro质量检测情况：**原生住宅 IP**，欺诈评分为 **10（极�
 ---
 
 ## 🚀 快速开始
+
+> [!NOTE]
+> 以下为上游原版快速开始（保留上游介绍与链接）。增强版请使用 [增强版安装与升级指南](docs/user/enhanced-install.zh-CN.md)、`ghcr.io/barogram/sublinkpro` 固定版本/摘要或 `install-enhanced.sh`。
 
 ### Docker Compose（推荐）
 

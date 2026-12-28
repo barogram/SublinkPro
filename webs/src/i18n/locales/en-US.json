@@ -4379,6 +4379,7 @@
     "githubRepo": "GitHub repository",
     "channel": {
       "dev": "Development",
+      "enhanced": "Enhanced",
       "preview": "Preview",
       "stable": "Stable"
     },

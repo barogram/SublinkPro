@@ -45,6 +45,7 @@ English, replace `.zh-CN.md` with `.md` for detailed guides. For README files,
 | User asks about | Doc path |
 |---|---|
 | Install methods (Docker, Docker Compose, one-line script), updates and removal | `docs/user/installation.zh-CN.md` |
+| Enhanced fork installation, pinned GHCR images, fixed-version upgrades, rollback, upstream migration | `docs/user/enhanced-install.zh-CN.md` |
 | Environment variables, command-line flags, config precedence, CAPTCHA modes | `docs/user/configuration.zh-CN.md` |
 | Build process, production build, Docker build, CI/CD, troubleshooting | `docs/development/build-and-deployment.zh-CN.md` |
 | Security best practices, default credentials, sensitive config, MFA, Docker security | `docs/user/security-guidelines.zh-CN.md` |

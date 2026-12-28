@@ -29,6 +29,7 @@ SublinkPro 支持多种配置方式，优先级从高到低为：
 | `SUBLINK_DSN` | 数据库 DSN（支持 sqlite/mysql/postgres） | 默认使用 SQLite：`sqlite://./db/sublink.db` |
 | `SUBLINK_DB_PATH` | 本地数据目录 / SQLite 默认数据库目录        | ./db                                |
 | `SUBLINK_BACKUP_PATH` | 本地系统备份目录 | 实际数据目录同级的 `backups/` |
+| `SUBLINK_RESTORE_MODE` | 仅环境变量；设为 `1` 时以离线恢复模式启动，用于无法正常启动或需要从备份恢复时；完成后移除并正常重启。详见[系统备份与恢复](features/backup.zh-CN.md) | - |
 | `SUBLINK_LOG_PATH` | 日志目录                            | ./logs                              |
 | `SUBLINK_JWT_SECRET` | JWT签名密钥                         | (自动生成)                              |
 | `SUBLINK_API_ENCRYPTION_KEY` | API加密密钥                         | (自动生成)                              |
@@ -50,6 +51,8 @@ SublinkPro 支持多种配置方式，优先级从高到低为：
 | `SUBLINK_WEBAUTHN_RP_ORIGINS` | 可选，允许的 WebAuthn Passkey 来源列表（逗号分隔，如 `https://sub.example.com`） | 自动从当前 HTTPS 请求推导 |
 | `SUBLINK_DEMO_MODE` | 启用演示模式（内存数据库、禁用部分敏感操作） | false |
 | `SUBLINK_FEATURE` | 试验性功能开关                         | 预留/试验性功能开关，以逗号分隔，节点预览已转为正式功能无需配置 |
+
+`SUBLINK_RESTORE_MODE=1` 仅用于临时离线恢复，不要长期开启；恢复完成或正常启动后请移除该环境变量。恢复流程、备份范围和限制见[系统备份与恢复](features/backup.zh-CN.md)。
 
 ---
 

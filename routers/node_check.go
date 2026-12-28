@@ -29,5 +29,13 @@ func NodeCheck(r *gin.Engine) {
 
 		// 执行检测
 		group.POST("/run", middlewares.DemoModeRestrict, api.RunNodeCheck)
+
+		// 质量筛选与按服务名单
+		group.GET("/catalog", api.GetServiceCatalog)
+		group.GET("/catalog/versions", api.ListServiceCatalogVersions)
+		group.GET("/catalog/version/:version", api.GetServiceCatalogVersion)
+		group.PUT("/catalog/policy", middlewares.DemoModeRestrict, api.SaveServiceCatalogPolicy)
+		group.POST("/catalog/preview", api.PreviewServiceCatalog)
+		group.POST("/catalog/publish", middlewares.DemoModeRestrict, api.PublishServiceCatalog)
 	}
 }

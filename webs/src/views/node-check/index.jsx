@@ -48,6 +48,7 @@ import NodeCheckProfileFormDialog from 'views/nodes/component/NodeCheckProfileFo
 import MainCard from 'ui-component/cards/MainCard';
 import CheckJobDialog from './components/CheckJobDialog';
 import CheckJobList from './components/CheckJobList';
+import ServiceCatalogPanel from './components/ServiceCatalogPanel';
 
 function ProbeDestination() {
   const { t } = useTranslation();
@@ -205,7 +206,7 @@ export default function NodeCheckList() {
           aria-label={t('detectionCenter.title')}
           sx={{ flex: '1 0 auto', maxWidth: '100%', minHeight: 44, '& .MuiTab-root': { minWidth: 0, minHeight: 44, px: 1.75 } }}
         >
-          {['plans', 'jobs'].map((key) => (
+          {['plans', 'jobs', 'catalog'].map((key) => (
             <Tab
               id={`check-tab-${key}`}
               aria-controls={`check-panel-${key}`}
@@ -313,6 +314,9 @@ export default function NodeCheckList() {
                 onToggle={(job, enabled) => action(() => saveNodeCheckJob({ ...job, enabled }), t('common.saveSuccess'))}
               />
             ))}
+        </Box>
+        <Box role="tabpanel" id="check-panel-catalog" aria-labelledby="check-tab-catalog" hidden={tab !== 'catalog'}>
+          {tab === 'catalog' && <ServiceCatalogPanel notify={notify} />}
         </Box>
       </Box>
       <NodeCheckProfileFormDialog

@@ -257,6 +257,7 @@ func baseTables() []baseTable {
 		{name: "NodeCheckJob", model: &NodeCheckJob{}},
 		{name: "ProbeAgent", model: &ProbeAgent{}},
 		{name: "ProbePolicy", model: &ProbePolicy{}},
+		{name: "ServiceCatalogSnapshot", model: &ServiceCatalogSnapshot{}},
 		{name: "CountryRule", model: &CountryRule{}},
 		{name: "RuleProvider", model: &RuleProvider{}},
 	}

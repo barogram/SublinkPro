@@ -327,3 +327,15 @@ Cron uses five fields and the server/container timezone. The browser preview use
 Results stay on the existing **Nodes** page; progress and records remain in **Task Center**. Single/selected-node checks are still available from the node list.
 
 Old schedules are listed as **Existing schedules** and keep the original plan IDs. Deleting one clears its schedule, not its plan. Referenced plans cannot be deleted, even for paused jobs or airports. Database restore retains independent job/plan IDs and removes stale target jobs when restoring an old backup. Back up the database before upgrading; the job table is created automatically.
+
+## Service catalog and quality floor
+
+The detection center adds a **Service catalog** tab. It combines connectivity, fresh speed results, IP quality and per-service unlock evidence into a generic list and per-service lists without storing connection details or returning node links and credentials.
+
+1. Configure the minimum speed (KiB/s; 0 disables the floor, 256 KiB/s equals 0.25 MiB/s), speed/unlock evidence validity and enabled services.
+2. Each service requires an `available` primary provider with a valid region. `google_region` requires matching Maps and Play region signals and a non-CN region; `google_search` verifies the search entry point; `youtube_premium` also requires `google_region` to be explicitly non-CN; `muse` requires both login-page evidence and a supported Cloudflare trace region. Missing, conflicting or stale evidence never creates a positive service name.
+3. Use **Preview** to inspect state totals and per-service gaps, then **Publish version**. Versions are append-only and readable; entries carry the line ID, connection fingerprint, name mapping and redacted evidence. Entries for a line whose identity changed are skipped.
+4. Names follow `{lock}{region} {service}{exit}{index}` with numbering restarting at 01 per region and service. Locked lines (configured by policy source, group or tag) and normal lines share the same sequence; exit type appears only with explicit residential/business/datacenter evidence.
+5. Add `"service_catalog": true` to a subscription's JSON config (off by default) to render the active catalog: one generic name per qualified line plus one name per matching service. Other subscriptions, existing authorization, templates and rules are unchanged.
+
+Sharing expiry, device limits, client bindings and script chains still apply. See the service catalog section in `skills/sublinkpro/reference/api.md` for the full API.

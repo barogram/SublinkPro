@@ -62,6 +62,7 @@ func setupClientsAPITestDB(t *testing.T) {
 		&models.SubscriptionChainRule{},
 		&models.Script{},
 		&models.SystemSetting{},
+		&models.ServiceCatalogSnapshot{},
 	); err != nil {
 		t.Fatalf("auto migrate clients api tables: %v", err)
 	}
@@ -1783,5 +1784,53 @@ func TestBuildPreparedMihomoYAMLPreservesRealityExtensions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestGetSubExpandsPublishedServiceCatalogWhenEnabled(t *testing.T) {
+	setupClientsAPITestDB(t)
+	clashTemplatePath := writeTestClashTemplate(t)
+	sub, node := createClientSubscriptionFixture(t, clashTemplatePath, "", "catalog-sub", "catalog-token", "catalog-node")
+	now := time.Now()
+	stamp := now.Format("2006-01-02 15:04:05")
+	node.LinkCountry = "US"
+	node.Speed = 0.5
+	node.DelayTime = 80
+	node.DelayStatus = "success"
+	node.SpeedStatus = "success"
+	node.SpeedCheckAt = stamp
+	node.LatencyCheckAt = stamp
+	node.UnlockCheckAt = stamp
+	node.UnlockSummary = `{"providers":[{"provider":"openai","status":"available","region":"US"}],"updatedAt":"` + stamp + `"}`
+	if err := node.UpdateSpeed(); err != nil {
+		t.Fatalf("persist node results: %v", err)
+	}
+	policy := models.DefaultServiceCatalogPolicy()
+	policy.Services = []models.CatalogService{{Key: "openai", Label: "OpenAI", Provider: "openai", Enabled: true}}
+	data, err := models.BuildServiceCatalog([]models.Node{node}, policy, now)
+	if err != nil {
+		t.Fatalf("build catalog: %v", err)
+	}
+	if _, err := models.SaveServiceCatalogSnapshot(data.Policy, data.Summary, data.Entries, "tester"); err != nil {
+		t.Fatalf("save catalog: %v", err)
+	}
+
+	sub.Config = `{"clash":"` + clashTemplatePath + `","service_catalog":true}`
+	if err := sub.Update(); err != nil {
+		t.Fatalf("update subscription: %v", err)
+	}
+	loaded := models.Subcription{ID: sub.ID}
+	if err := loaded.Find(); err != nil {
+		t.Fatalf("find subscription: %v", err)
+	}
+	if err := loaded.GetSub("clash"); err != nil {
+		t.Fatalf("GetSub: %v", err)
+	}
+	names := make([]string, 0, len(loaded.Nodes))
+	for _, item := range loaded.Nodes {
+		names = append(names, item.CatalogName)
+	}
+	if got := strings.Join(names, "|"); got != "美国 01|美国 OpenAI 01" {
+		t.Fatalf("expanded names = %q", got)
 	}
 }

@@ -15,21 +15,24 @@ var (
 )
 
 const (
-	UnlockProviderNetflix   = "netflix"
-	UnlockProviderDisney    = "disney"
-	UnlockProviderYouTube   = "youtube_premium"
-	UnlockProviderOpenAI    = "openai"
-	UnlockProviderGemini    = "gemini"
-	UnlockProviderClaude    = "claude"
-	UnlockProviderBahamut   = "bahamut"
-	UnlockStatusUntested    = "untested"
-	UnlockStatusAvailable   = "available"
-	UnlockStatusPartial     = "partial"
-	UnlockStatusRestricted  = "restricted"
-	UnlockStatusReachable   = "reachable"
-	UnlockStatusUnsupported = "unsupported"
-	UnlockStatusUnknown     = "unknown"
-	UnlockStatusError       = "error"
+	UnlockProviderNetflix      = "netflix"
+	UnlockProviderDisney       = "disney"
+	UnlockProviderYouTube      = "youtube_premium"
+	UnlockProviderOpenAI       = "openai"
+	UnlockProviderGemini       = "gemini"
+	UnlockProviderClaude       = "claude"
+	UnlockProviderMuse         = "muse"
+	UnlockProviderGoogleRegion = "google_region"
+	UnlockProviderGoogleSearch = "google_search"
+	UnlockProviderBahamut      = "bahamut"
+	UnlockStatusUntested       = "untested"
+	UnlockStatusAvailable      = "available"
+	UnlockStatusPartial        = "partial"
+	UnlockStatusRestricted     = "restricted"
+	UnlockStatusReachable      = "reachable"
+	UnlockStatusUnsupported    = "unsupported"
+	UnlockStatusUnknown        = "unknown"
+	UnlockStatusError          = "error"
 )
 
 type UnlockProviderResult struct {
@@ -298,6 +301,12 @@ func defaultUnlockProviderMetaResolver(provider string) UnlockProviderMeta {
 		return UnlockProviderMeta{Value: UnlockProviderGemini, Label: "Gemini", Description: "检测 Google Gemini 服务地区可访问性", Category: "ai"}
 	case UnlockProviderClaude:
 		return UnlockProviderMeta{Value: UnlockProviderClaude, Label: "Claude", Description: "检测 Anthropic Claude 服务地区可访问性", Category: "ai"}
+	case UnlockProviderMuse:
+		return UnlockProviderMeta{Value: UnlockProviderMuse, Label: "Muse", Description: "检测 Muse AI 登录入口及开放地区", Category: "ai"}
+	case UnlockProviderGoogleRegion:
+		return UnlockProviderMeta{Value: UnlockProviderGoogleRegion, Label: "Google 地区", Description: "核对 Google Maps 与 Play 的地区信号，确认具体地区及是否非 CN", Category: "ai"}
+	case UnlockProviderGoogleSearch:
+		return UnlockProviderMeta{Value: UnlockProviderGoogleSearch, Label: "Google 搜索", Description: "检测普通 Google 搜索入口是否可用", Category: "search"}
 	case UnlockProviderBahamut:
 		return UnlockProviderMeta{Value: UnlockProviderBahamut, Label: "Bahamut Anime", Description: "检测巴哈姆特动画疯（ani.gamer.com.tw）地区可访问性", Category: "streaming"}
 	default:

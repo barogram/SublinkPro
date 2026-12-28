@@ -4288,21 +4288,34 @@
       "bandwagonhost": {
         "title": "BandwagonHost",
         "description": "优质线路，提供多个数据中心和 CN2 GIA 选项。",
-        "highlights": ["多个 VPS 机房", "CN2 GIA 线路选项", "高质量线路服务器"],
+        "highlights": [
+          "多个 VPS 机房",
+          "CN2 GIA 线路选项",
+          "高质量线路服务器"
+        ],
         "ctaLabel": "查看套餐",
         "tag": "VPS 推荐"
       },
       "vultr": {
         "title": "Vultr",
         "description": "多地区可选，支持小时计费，并可灵活更换 IP 或区域。",
-        "highlights": ["多地区", "小时计费", "低成本稳定套餐", "IPv6-only 选项"],
+        "highlights": [
+          "多地区",
+          "小时计费",
+          "低成本稳定套餐",
+          "IPv6-only 选项"
+        ],
         "ctaLabel": "查看套餐",
         "tag": "VPS"
       },
       "aliyun": {
         "title": "阿里云",
         "description": "新购与续费同价的 99 元/年服务器优惠。",
-        "highlights": ["适合国内部署和测试", "新购续费 99 元/年", "可用优惠券"],
+        "highlights": [
+          "适合国内部署和测试",
+          "新购续费 99 元/年",
+          "可用优惠券"
+        ],
         "ctaLabel": "查看优惠",
         "tag": "云服务"
       }
@@ -4998,7 +5011,8 @@
     "title": "检测中心",
     "tabs": {
       "plans": "检测方案",
-      "jobs": "自动任务"
+      "jobs": "自动任务",
+      "catalog": "服务名单"
     },
     "newPlan": "新建方案",
     "newJob": "新建任务",
@@ -5051,7 +5065,59 @@
     "operationFailed": "操作失败",
     "editPlan": "编辑检测方案",
     "planName": "方案名称",
-    "emptyPlans": "暂无检测方案"
+    "emptyPlans": "暂无检测方案",
+    "catalog": {
+      "loadFailed": "加载服务名单失败",
+      "empty": "尚未配置或发布服务名单",
+      "policy": "筛选与命名策略",
+      "minSpeed": "最低速度（KiB/s）",
+      "minSpeedHint": "0 表示不设速度门槛；256 KiB/s 等于 0.25 MiB/s",
+      "speedAge": "速度有效期（小时）",
+      "unlockAge": "解锁证据有效期（小时）",
+      "services": "启用的服务",
+      "preview": "生成预览",
+      "publish": "发布新版本",
+      "confirmPublish": "按当前策略生成并发布新的服务名单版本？",
+      "previewDone": "预览已生成",
+      "previewResult": "预览结果：通用 {{generic}} 条，服务 {{service}} 条",
+      "published": "服务名单已发布",
+      "service": "服务",
+      "actualLines": "合格线路",
+      "entryCount": "服务条目",
+      "missing": "缺项",
+      "manualOnly": "手动候选",
+      "entries": "名单条目",
+      "version": "版本",
+      "active": "当前",
+      "serviceFilter": "名单范围",
+      "allEntries": "全部条目",
+      "generic": "通用节点",
+      "noEntries": "暂无名单条目",
+      "name": "名称",
+      "region": "地区",
+      "exitType": "出口类型",
+      "lineId": "线路 ID",
+      "index": "序号",
+      "locked": "归属",
+      "showLimit": "当前显示前 {{limit}} 条，共 {{total}} 条",
+      "counts": {
+        "totalLines": "全部线路",
+        "qualified": "合格线路",
+        "lowSpeed": "低于门槛",
+        "notMeasured": "待测速",
+        "staleSpeed": "速度过期",
+        "unreachable": "不可达",
+        "isolated": "隔离",
+        "genericEntries": "通用条目",
+        "serviceEntries": "服务条目",
+        "totalEntries": "条目合计"
+      },
+      "exitTypes": {
+        "residential": "家宽",
+        "business": "商业",
+        "datacenter": "机房"
+      }
+    }
   },
   "ruleProviders": {
     "actions": "操作",

@@ -14,19 +14,28 @@ import (
 type probeRun struct {
 	*probe.Session
 	latency, downloads map[int]probewire.Result
+	localOnly          map[int]bool
 }
 
+// remoteChecks dispatches only lines the remote worker can actually execute.
+// Lines with a dialer/chain fail on the worker; they are routed to the local
+// controller instead of aborting the whole batch or bypassing their chain.
 func remoteChecks(ctx context.Context, s *probe.Session, nodes []models.Node, fronts map[int]int, download bool) (*probeRun, error) {
-	if download && (!s.Download || time.Now().Unix()-s.LastDownload < 48*3600) {
-		return nil, fmt.Errorf("远程下载未启用或仍在 48 小时冷却期")
-	}
 	jobs := make([]probewire.Job, 0, len(nodes))
+	localOnly := make(map[int]bool)
 	for _, n := range nodes {
 		d, err := resolveTestDialer(n, fronts[n.SourceID])
 		if err != nil || d.Link != "" || n.DialerProxyName != "" {
-			return nil, fmt.Errorf("节点 %d 使用前置代理，请单独在主控检测", n.ID)
+			localOnly[n.ID] = true
+			continue
 		}
 		jobs = append(jobs, probewire.Job{ID: n.ID, Link: n.Link})
+	}
+	if len(jobs) == 0 {
+		return &probeRun{Session: s, localOnly: localOnly}, nil
+	}
+	if download && (!s.Download || time.Now().Unix()-s.LastDownload < 48*3600) {
+		return nil, fmt.Errorf("远程下载未启用或仍在 48 小时冷却期")
 	}
 	latency, err := s.Run(ctx, jobs)
 	if err != nil {
@@ -42,7 +51,7 @@ func remoteChecks(ctx context.Context, s *probe.Session, nodes []models.Node, fr
 	if len(passed) == 0 || len(jobs) >= 6 && len(passed)*2 < len(jobs) {
 		return nil, fmt.Errorf("检测端有效样本不足，保留上次结果")
 	}
-	r := &probeRun{Session: s, latency: latency}
+	r := &probeRun{Session: s, latency: latency, localOnly: localOnly}
 	if download {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -59,6 +68,20 @@ func remoteChecks(ctx context.Context, s *probe.Session, nodes []models.Node, fr
 		}
 	}
 	return r, nil
+}
+
+func (r *probeRun) usesRemote(id int) bool {
+	return r != nil && !r.localOnly[id]
+}
+
+func (r *probeRun) failureStatus(id int, invalidDialer bool) string {
+	if r.usesRemote(id) {
+		return r.delayFailure(id, invalidDialer)
+	}
+	if invalidDialer {
+		return constants.StatusError
+	}
+	return constants.StatusTimeout
 }
 
 func sufficientDownloads(results map[int]probewire.Result) bool {
@@ -96,7 +119,7 @@ func (r *probeRun) finish(ctx context.Context, nodes []models.Node, results []mo
 	}
 	var jobs []probewire.Job
 	for _, v := range results {
-		if r.Supplement && unlock && v.DelayStatus == constants.StatusSuccess {
+		if r.usesRemote(v.NodeID) && r.Supplement && unlock && v.DelayStatus == constants.StatusSuccess {
 			providers := missingProviders(models.ParseUnlockSummary(v.UnlockSummary))
 			if len(providers) > 0 {
 				jobs = append(jobs, probewire.Job{ID: v.NodeID, Link: links[v.NodeID], Providers: providers})

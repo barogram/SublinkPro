@@ -23,6 +23,7 @@ func resetNodeQualityInfo(node *models.Node) {
 	node.FraudScore = -1
 	node.QualityStatus = models.QualityStatusUntested
 	node.QualityFamily = ""
+	node.QualityExitType = ""
 }
 
 func applyNodeQualityInfo(node *models.Node, quality *mihomo.QualityCheckResult) {
@@ -32,6 +33,7 @@ func applyNodeQualityInfo(node *models.Node, quality *mihomo.QualityCheckResult)
 	}
 	node.QualityStatus = quality.Status
 	node.QualityFamily = quality.Family
+	node.QualityExitType = quality.ExitType
 	if quality.Status == models.QualityStatusSuccess {
 		node.IsBroadcast = quality.IsBroadcast
 		node.IsResidential = quality.IsResidential
@@ -295,7 +297,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 			var landingIP string
 			var qualityInfo *mihomo.QualityCheckResult
 			err := dialerErr
-			if remote != nil {
+			if remote.usesRemote(n.ID) {
 				receipt := remote.latency[n.ID]
 				latency = int(receipt.Delay)
 				if receipt.Status != "success" {
@@ -366,7 +368,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 
 			// TCP模式下收集结果（稍后批量写入）
 			if speedTestMode == "tcp" {
-				preserveSpeed := config.PreserveSpeedResult || remote != nil
+				preserveSpeed := config.PreserveSpeedResult || remote.usesRemote(n.ID)
 				if detectQualityInLatency && dialerErr == nil {
 					applyNodeQualityInfo(&n, qualityInfo)
 				}
@@ -378,7 +380,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 						n.SpeedStatus = constants.StatusUntested // TCP模式不测速度
 					}
 					n.DelayTime = -1
-					n.DelayStatus = remote.delayFailure(n.ID, dialerErr != nil)
+					n.DelayStatus = remote.failureStatus(n.ID, dialerErr != nil)
 				} else {
 					successCount++
 					utils.Debug("节点 [%s] 延迟测试成功: %d ms", n.Name, latency)
@@ -428,6 +430,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 					FraudScore:      n.FraudScore,
 					QualityStatus:   n.QualityStatus,
 					QualityFamily:   n.QualityFamily,
+					QualityExitType: n.QualityExitType,
 					UnlockSummary:   n.UnlockSummary,
 					UnlockCheckAt:   n.UnlockCheckAt,
 				})
@@ -523,26 +526,27 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 				nr.node.Speed = -1
 				nr.node.SpeedStatus = constants.StatusError // 因延迟失败无法测速
 				nr.node.DelayTime = -1
-				nr.node.DelayStatus = remote.delayFailure(nr.node.ID, nr.invalidDialer)
+				nr.node.DelayStatus = remote.failureStatus(nr.node.ID, nr.invalidDialer)
 				nr.node.LatencyCheckAt = time.Now().Format("2006-01-02 15:04:05")
 				// 收集结果到批量更新列表（不再立即写数据库）
 				speedTestResults = append(speedTestResults, models.SpeedTestResult{
-					NodeID:         nr.node.ID,
-					Speed:          nr.node.Speed,
-					SpeedStatus:    nr.node.SpeedStatus,
-					DelayTime:      nr.node.DelayTime,
-					DelayStatus:    nr.node.DelayStatus,
-					LatencyCheckAt: nr.node.LatencyCheckAt,
-					SpeedCheckAt:   "",
-					LinkCountry:    nr.node.LinkCountry,
-					LandingIP:      nr.node.LandingIP,
-					IsBroadcast:    nr.node.IsBroadcast,
-					IsResidential:  nr.node.IsResidential,
-					FraudScore:     nr.node.FraudScore,
-					QualityStatus:  nr.node.QualityStatus,
-					QualityFamily:  nr.node.QualityFamily,
-					UnlockSummary:  nr.node.UnlockSummary,
-					UnlockCheckAt:  nr.node.UnlockCheckAt,
+					NodeID:          nr.node.ID,
+					Speed:           nr.node.Speed,
+					SpeedStatus:     nr.node.SpeedStatus,
+					DelayTime:       nr.node.DelayTime,
+					DelayStatus:     nr.node.DelayStatus,
+					LatencyCheckAt:  nr.node.LatencyCheckAt,
+					SpeedCheckAt:    "",
+					LinkCountry:     nr.node.LinkCountry,
+					LandingIP:       nr.node.LandingIP,
+					IsBroadcast:     nr.node.IsBroadcast,
+					IsResidential:   nr.node.IsResidential,
+					FraudScore:      nr.node.FraudScore,
+					QualityStatus:   nr.node.QualityStatus,
+					QualityFamily:   nr.node.QualityFamily,
+					QualityExitType: nr.node.QualityExitType,
+					UnlockSummary:   nr.node.UnlockSummary,
+					UnlockCheckAt:   nr.node.UnlockCheckAt,
 				})
 				mu.Unlock()
 				continue
@@ -581,7 +585,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 				var landingIP string
 				var qualityInfo *mihomo.QualityCheckResult
 				var err error
-				if remote != nil {
+				if remote.usesRemote(result.node.ID) {
 					receipt := remote.downloads[result.node.ID]
 					bytesDownloaded = receipt.Bytes
 					speed = receipt.Mbps / 8.388608
@@ -739,22 +743,23 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 				result.node.SpeedCheckAt = time.Now().Format("2006-01-02 15:04:05")
 				// 收集结果到批量更新列表（不再立即写数据库）
 				speedTestResults = append(speedTestResults, models.SpeedTestResult{
-					NodeID:         result.node.ID,
-					Speed:          result.node.Speed,
-					SpeedStatus:    result.node.SpeedStatus,
-					DelayTime:      result.node.DelayTime,
-					DelayStatus:    result.node.DelayStatus,
-					LatencyCheckAt: result.node.LatencyCheckAt,
-					SpeedCheckAt:   result.node.SpeedCheckAt,
-					LinkCountry:    result.node.LinkCountry,
-					LandingIP:      result.node.LandingIP,
-					IsBroadcast:    result.node.IsBroadcast,
-					IsResidential:  result.node.IsResidential,
-					FraudScore:     result.node.FraudScore,
-					QualityStatus:  result.node.QualityStatus,
-					QualityFamily:  result.node.QualityFamily,
-					UnlockSummary:  result.node.UnlockSummary,
-					UnlockCheckAt:  result.node.UnlockCheckAt,
+					NodeID:          result.node.ID,
+					Speed:           result.node.Speed,
+					SpeedStatus:     result.node.SpeedStatus,
+					DelayTime:       result.node.DelayTime,
+					DelayStatus:     result.node.DelayStatus,
+					LatencyCheckAt:  result.node.LatencyCheckAt,
+					SpeedCheckAt:    result.node.SpeedCheckAt,
+					LinkCountry:     result.node.LinkCountry,
+					LandingIP:       result.node.LandingIP,
+					IsBroadcast:     result.node.IsBroadcast,
+					IsResidential:   result.node.IsResidential,
+					FraudScore:      result.node.FraudScore,
+					QualityStatus:   result.node.QualityStatus,
+					QualityFamily:   result.node.QualityFamily,
+					QualityExitType: result.node.QualityExitType,
+					UnlockSummary:   result.node.UnlockSummary,
+					UnlockCheckAt:   result.node.UnlockCheckAt,
 				})
 
 				// 获取当前流量统计（用于实时显示）

@@ -154,7 +154,7 @@ Demo mode restricts node mutations, IP detail lookups, and clearing the IP cache
 - **Required:** `link` (proxy URI, WireGuard config text, or Clash YAML containing `proxies:`)
 - Optional: `name`, `nameMode` (`link` = use upstream name, `remark` = use custom `name`; `custom` is accepted as an alias of `remark`), `dialerProxyName`, `dialerProxyMode`, `dialerProxyNodeId`, `group`
 - Mieru accepts standard `mieru://` and simple `mierus://` share links. One share link adds one node. Clash/mihomo subscription export skips nodes whose bindings cannot be expressed as one server, one transport and one port or contiguous port range. Clash/mihomo YAML imports generate simple links.
-- Sudoku accepts official `sudoku://` short links and Clash/mihomo YAML `type: sudoku` entries. The protocol filter value is `sudoku`. `/c?client=clash` and `/c?client=mihomo` export these nodes as YAML. The native v2ray and Surge outputs skip them.
+- Sudoku v1 accepts official `sudoku://` short links and Clash/mihomo YAML `type: sudoku` entries. The protocol filter value is `sudoku`. `/c?client=clash` and `/c?client=mihomo` export `padding-rate` for Mihomo v1.19.36 and the legacy `padding-min` and `padding-max` for earlier cores. An explicit rate, including zero, takes precedence on v1.19.36. The native v2ray and Surge outputs skip these nodes.
 - MASQUE accepts compatible `masque://` links and Mihomo YAML `type: masque` entries. The protocol filter value is `masque`. Use `client=clash` or `client=mihomo` for YAML and `client=uri` for node links. These outputs carry the client private key. The native v2ray and Surge outputs skip MASQUE.
 
 ### Update Node
@@ -209,7 +209,7 @@ The dialer mode may be `shared` for checks and the subscription default, `test_o
 
 VLESS and Trojan URL parameters `spx` and `pqv` map to raw fields `Query.SpiderX` and `Query.Mldsa65Verify`. Both support string updates; an empty string clears the parameter. Parsing, editing, URL export and Clash YAML import/export preserve them as `reality-opts.spider-x` and `reality-opts.mldsa65-verify` for REALITY nodes. Xray consumers use `client=v2ray` (no separate `xray` client type). Configuration preservation does not imply core support; existing internal probe behavior is unchanged. Surge skips VLESS REALITY with nonempty `pqv` and all Trojan REALITY, and omits crawler-only `spx`. See [REALITY compatibility](https://github.com/ZeroDeng01/sublinkPro/blob/main/docs/user/features/subscription-share.md#vless-reality-compatibility).
 
-Subscription conversion preserves `reality-opts.support-x25519mlkem768` via the VLESS URL parameter `support-x25519mlkem768`. Values `true` and `false` remain distinct from omission. Node raw fields expose `Query.SupportX25519MLKEM768`; updates accept booleans or strings `"true"` / `"false"`, and `""` or `null` clears the override. Plain TLS output does not gain REALITY options from this parameter.
+Subscription conversion preserves `reality-opts.support-x25519mlkem768` via the VLESS and Trojan URL parameter `support-x25519mlkem768`. Values `true` and `false` remain distinct from omission. Node raw fields expose `Query.SupportX25519MLKEM768`; updates accept booleans or strings `"true"` / `"false"`, and `""` or `null` clears the override. Plain TLS output does not gain REALITY options from this parameter.
 
 
 ---

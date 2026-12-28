@@ -87,7 +87,7 @@ func measure(j job) (r result) {
 	}
 	defer func() { _ = p.Close() }()
 	if len(j.Providers) > 0 {
-		summary := unlock.CheckUnlockWithAdapter(p, 10*time.Second, "", j.Providers)
+		summary := unlock.CheckUnlockWithAdapterFrom(p, 10*time.Second, "", j.Providers, "probe")
 		r.Services = make(map[string][2]string)
 		for _, s := range summary.Providers {
 			r.Services[s.Provider] = [2]string{s.Status, s.Region}

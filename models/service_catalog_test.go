@@ -287,7 +287,7 @@ func TestServiceCatalogSnapshotPersistenceAndExpansion(t *testing.T) {
 	if err != nil || len(rows) != 2 || rows[0].Version != 2 || !rows[0].Active || rows[1].Active {
 		t.Fatalf("versions = %+v, err=%v", rows, err)
 	}
-	expanded, found, err := ExpandServiceCatalogNodes(nodes)
+	expanded, found, err := ExpandServiceCatalogNodes(nodes, "")
 	if err != nil || !found {
 		t.Fatalf("expand found=%v err=%v", found, err)
 	}
@@ -306,13 +306,23 @@ func TestServiceCatalogSnapshotPersistenceAndExpansion(t *testing.T) {
 	}
 	changed := append([]Node{}, nodes...)
 	changed[0].Link = "vless://changed@example.invalid:443"
-	expanded, found, err = ExpandServiceCatalogNodes(changed)
+	expanded, found, err = ExpandServiceCatalogNodes(changed, "")
 	if err != nil || !found {
 		t.Fatalf("expand changed found=%v err=%v", found, err)
 	}
 	for _, node := range expanded {
 		if node.ID == 7 {
 			t.Fatalf("changed line must not keep a catalog alias: %+v", node)
+		}
+	}
+	changed[1].DialerProxyNodeID = 9
+	expanded, found, err = ExpandServiceCatalogNodes(changed, "")
+	if err != nil || !found {
+		t.Fatalf("expand chain found=%v err=%v", found, err)
+	}
+	for _, node := range expanded {
+		if node.ID == 8 {
+			t.Fatalf("chain change must not keep a catalog alias: %+v", node)
 		}
 	}
 }
@@ -325,5 +335,321 @@ func TestCatalogNameOverridesNamingRule(t *testing.T) {
 	}
 	if got := BuildNodeExportName(nodes[0], "original", "$Name", "vless", 1, 0); got != "美国 YouTube 01" {
 		t.Fatalf("export name = %q", got)
+	}
+}
+
+func setupServiceCatalogTestDB(t *testing.T) {
+	t.Helper()
+	db := testutil.OpenMemoryDB(t, "service_catalog_round2")
+	oldDB, oldDialect := database.DB, database.Dialect
+	database.DB, database.Dialect = db, database.DialectSQLite
+	t.Cleanup(func() {
+		database.DB, database.Dialect = oldDB, oldDialect
+		testutil.CloseDB(t, db)
+	})
+	if err := db.AutoMigrate(&ServiceCatalogSnapshot{}); err != nil {
+		t.Fatalf("migrate snapshot: %v", err)
+	}
+}
+
+func publishCatalogFixture(t *testing.T, nodes []Node, policy ServiceCatalogPolicy, now time.Time) {
+	t.Helper()
+	data, err := BuildServiceCatalog(nodes, policy, now)
+	if err != nil {
+		t.Fatalf("build catalog: %v", err)
+	}
+	if _, err := SaveServiceCatalogSnapshot(data.Policy, data.Summary, data.Entries, "tester"); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+}
+
+func expandedCatalogNames(expanded []Node) map[string]int {
+	names := map[string]int{}
+	for _, node := range expanded {
+		names[node.CatalogName]++
+	}
+	return names
+}
+
+func TestServiceCatalogRenumbersAfterFinalFiltering(t *testing.T) {
+	setupServiceCatalogTestDB(t)
+	now := time.Date(2026, 12, 28, 18, 0, 0, 0, time.Local)
+	policy := DefaultServiceCatalogPolicy()
+	policy.Services = []CatalogService{{Key: "openai", Label: "OpenAI", Provider: "openai", Enabled: true}}
+	nodes := []Node{
+		baseCatalogNode(10, "US", now, map[string][2]string{"openai": {"available", "US"}}),
+		baseCatalogNode(11, "US", now, map[string][2]string{"openai": {"available", "US"}}),
+	}
+	nodes[0].Link = "mieru://fixture-10@example.invalid:443"
+	nodes[1].Link = "vless://fixture-11@example.invalid:443"
+	publishCatalogFixture(t, nodes, policy, now)
+
+	// Subscription filtering leaves only the second published line.
+	onlySecond, found, err := ExpandServiceCatalogNodes(nodes[1:], "")
+	if err != nil || !found {
+		t.Fatalf("expand subscription filter found=%v err=%v", found, err)
+	}
+	names := expandedCatalogNames(onlySecond)
+	if names["美国 01"] != 1 || names["美国 OpenAI 01"] != 1 || names["美国 OpenAI 02"] != 0 || names["美国 02"] != 0 {
+		t.Fatalf("subscription-filtered names = %v", names)
+	}
+	for _, node := range onlySecond {
+		if node.ID != 11 {
+			t.Fatalf("unexpected line %d survived subscription filter", node.ID)
+		}
+	}
+
+	// The client filter drops mieru for Surge, so the vless line takes 01.
+	clashExpanded, _, err := ExpandServiceCatalogNodes(nodes, "clash")
+	if err != nil {
+		t.Fatalf("expand clash: %v", err)
+	}
+	if names := expandedCatalogNames(clashExpanded); names["美国 OpenAI 01"] != 1 || names["美国 OpenAI 02"] != 1 {
+		t.Fatalf("clash names = %v", names)
+	}
+	surgeExpanded, _, err := ExpandServiceCatalogNodes(nodes, "surge")
+	if err != nil {
+		t.Fatalf("expand surge: %v", err)
+	}
+	surgeNames := expandedCatalogNames(surgeExpanded)
+	if surgeNames["美国 OpenAI 01"] != 1 || surgeNames["美国 OpenAI 02"] != 0 || surgeNames["美国 01"] != 1 || surgeNames["美国 02"] != 0 {
+		t.Fatalf("surge client filter names = %v", surgeNames)
+	}
+	for _, node := range surgeExpanded {
+		if node.ID != 11 {
+			t.Fatalf("surge should drop mieru line, got %d", node.ID)
+		}
+	}
+}
+
+func TestServiceCatalogExpansionRevokesInvalidatedQualification(t *testing.T) {
+	setupServiceCatalogTestDB(t)
+	now := time.Now()
+	policy := DefaultServiceCatalogPolicy()
+	policy.Services = []CatalogService{
+		{Key: "youtube", Label: "YouTube", Provider: "youtube_premium", NonCNProviders: []string{"google_region"}, Enabled: true},
+		{Key: "openai", Label: "OpenAI", Provider: "openai", Enabled: true},
+	}
+	nodes := []Node{baseCatalogNode(20, "US", now, map[string][2]string{
+		"youtube_premium": {"available", "US"},
+		"google_region":   {"available", "US"},
+		"openai":          {"available", "US"},
+	})}
+	publishCatalogFixture(t, nodes, policy, now)
+
+	good, _, err := ExpandServiceCatalogNodes(nodes, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := expandedCatalogNames(good); names["美国 01"] != 1 || names["美国 YouTube 01"] != 1 || names["美国 OpenAI 01"] != 1 {
+		t.Fatalf("baseline names = %v", names)
+	}
+
+	speedFailed := append([]Node{}, nodes...)
+	speedFailed[0].SpeedStatus = "error"
+	if expanded, _, err := ExpandServiceCatalogNodes(speedFailed, ""); err != nil || len(expanded) != 0 {
+		t.Fatalf("speed failure must revoke every alias: %d %v", len(expanded), err)
+	}
+	connectivityFailed := append([]Node{}, nodes...)
+	connectivityFailed[0].DelayStatus = "timeout"
+	if expanded, _, err := ExpandServiceCatalogNodes(connectivityFailed, ""); err != nil || len(expanded) != 0 {
+		t.Fatalf("connectivity timeout must revoke every alias: %d %v", len(expanded), err)
+	}
+	cleared := append([]Node{}, nodes...)
+	cleared[0].UnlockSummary = ""
+	clearedExpanded, _, err := ExpandServiceCatalogNodes(cleared, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := expandedCatalogNames(clearedExpanded); names["美国 01"] != 1 || len(clearedExpanded) != 1 {
+		t.Fatalf("cleared unlock summary must revoke service aliases: %v", names)
+	}
+	expired := append([]Node{}, nodes...)
+	expired[0].UnlockCheckAt = now.Add(-49 * time.Hour).Format(nodeCheckTimeLayout)
+	expiredExpanded, _, err := ExpandServiceCatalogNodes(expired, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(expiredExpanded) != 1 {
+		t.Fatalf("expired service evidence must revoke service aliases: %v", expandedCatalogNames(expiredExpanded))
+	}
+	restricted := append([]Node{}, nodes...)
+	restricted[0].UnlockSummary = catalogTestSummary(now.Format(nodeCheckTimeLayout), map[string][2]string{
+		"youtube_premium": {"restricted", "US"},
+		"google_region":   {"restricted", "US"},
+		"openai":          {"restricted", "US"},
+	})
+	restrictedExpanded, _, err := ExpandServiceCatalogNodes(restricted, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restrictedExpanded) != 1 {
+		t.Fatalf("explicit restrictions must revoke service aliases: %v", expandedCatalogNames(restrictedExpanded))
+	}
+
+	// Re-activating an old snapshot copy with the original good entries must
+	// not revive revoked evidence.
+	oldPolicy, _, oldEntries, err := ParseServiceCatalogSnapshot(func() ServiceCatalogSnapshot {
+		data, _ := BuildServiceCatalog(nodes, policy, now)
+		row, _ := SaveServiceCatalogSnapshot(data.Policy, data.Summary, data.Entries, "tester")
+		return row
+	}())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSummary := ServiceCatalogSummary{}
+	if _, err := SaveServiceCatalogSnapshot(oldPolicy, oldSummary, oldEntries, "rollback"); err != nil {
+		t.Fatal(err)
+	}
+	revoked, _, err := ExpandServiceCatalogNodes(restricted, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revoked) != 1 || revoked[0].CatalogName != "美国 01" {
+		t.Fatalf("old snapshot revived revoked aliases: %v", expandedCatalogNames(revoked))
+	}
+}
+
+func TestServiceCatalogConnectivityAndRegionRequirements(t *testing.T) {
+	now := time.Date(2026, 12, 28, 18, 0, 0, 0, time.Local)
+	policy := DefaultServiceCatalogPolicy()
+	policy.Services = []CatalogService{
+		{Key: "youtube", Label: "YouTube", Provider: "youtube_premium", NonCNProviders: []string{"google_region"}, Enabled: true},
+		{Key: "google", Label: "Google", Provider: "google_region", SupportProviders: []string{"google_search"}, NonCNProviders: []string{"google_region"}, Enabled: true},
+	}
+	staleConnectivity := baseCatalogNode(30, "US", now, map[string][2]string{
+		"youtube_premium": {"available", "US"},
+		"google_region":   {"available", "US"},
+		"google_search":   {"available", "US"},
+	})
+	staleConnectivity.LatencyCheckAt = now.Add(-300 * time.Hour).Format(nodeCheckTimeLayout)
+	missingRegions := baseCatalogNode(31, "US", now, map[string][2]string{
+		"youtube_premium": {"available", ""},
+		"google_region":   {"available", ""},
+		"google_search":   {"available", ""},
+	})
+	googleWithoutSearchRegion := baseCatalogNode(32, "JP", now, map[string][2]string{
+		"youtube_premium": {"available", "US"},
+		"google_region":   {"available", "JP"},
+		"google_search":   {"available", ""},
+	})
+	primaryMissingRegion := baseCatalogNode(33, "US", now, map[string][2]string{
+		"youtube_premium": {"available", ""},
+		"google_region":   {"available", "US"},
+	})
+	data, err := BuildServiceCatalog([]Node{staleConnectivity, missingRegions, googleWithoutSearchRegion, primaryMissingRegion}, policy, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Summary.StaleConnectivity != 1 || data.Summary.Qualified != 3 {
+		t.Fatalf("summary = %+v", data.Summary)
+	}
+	names := map[string]ServiceCatalogEntry{}
+	for _, entry := range data.Entries {
+		names[entry.Name] = entry
+		if entry.LineID == 30 {
+			t.Fatal("300h stale connectivity must not qualify")
+		}
+		if entry.LineID == 31 && entry.Service != "" {
+			t.Fatalf("empty service regions must not create formal service name: %+v", entry)
+		}
+		if entry.LineID == 33 && (entry.Service == "youtube" || entry.Service == "google") {
+			t.Fatalf("missing primary region must not create service name: %+v", entry)
+		}
+	}
+	// Google search has no region requirement of its own; the Google region
+	// still comes from Maps+Play, while YouTube keeps its independent region.
+	if _, ok := names["日本 Google 01"]; !ok {
+		t.Fatalf("missing 日本 Google 01: %v", sampleCatalogNames(data.Entries))
+	}
+	if _, ok := names["美国 YouTube 01"]; !ok {
+		t.Fatalf("missing 美国 YouTube 01: %v", sampleCatalogNames(data.Entries))
+	}
+	if _, ok := names["日本 YouTube 01"]; ok {
+		t.Fatal("YouTube region must come from YouTube, not Google")
+	}
+	if _, ok := names["美国 Google 01"]; ok {
+		t.Fatal("Google region must come from Google region evidence")
+	}
+}
+
+func TestServiceCatalogStatsSeparatePlannedActualReceiptsManual(t *testing.T) {
+	now := time.Date(2026, 12, 28, 18, 0, 0, 0, time.Local)
+	policy := DefaultServiceCatalogPolicy()
+	policy.Services = []CatalogService{
+		{Key: "openai", Label: "OpenAI", Provider: "openai", Enabled: true},
+		{Key: "gemini", Label: "Gemini", Provider: "gemini", Enabled: true},
+	}
+	available := baseCatalogNode(41, "US", now, map[string][2]string{"openai": {"available", "US"}})
+	partial := baseCatalogNode(42, "US", now, map[string][2]string{"openai": {"partial", "US"}})
+	noReceipt := baseCatalogNode(43, "US", now, nil)
+	stalePartial := baseCatalogNode(44, "US", now, map[string][2]string{"gemini": {"partial", "US"}})
+	stalePartial.UnlockCheckAt = now.Add(-49 * time.Hour).Format(nodeCheckTimeLayout)
+	errorReceipt := baseCatalogNode(45, "US", now, map[string][2]string{"gemini": {"error", "US"}})
+	data, err := BuildServiceCatalog([]Node{available, partial, noReceipt, stalePartial, errorReceipt}, policy, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := map[string]ServiceCatalogServiceSummary{}
+	for _, item := range data.Summary.Services {
+		byKey[item.Key] = item
+	}
+	openai := byKey["openai"]
+	if openai.PlannedLines != 5 || openai.ActualLines != 2 || openai.ValidReceipts != 2 ||
+		openai.EntryCount != 1 || openai.Missing != 4 || openai.ManualOnly != 1 ||
+		len(openai.ManualLineIDs) != 1 || openai.ManualLineIDs[0] != 42 {
+		t.Fatalf("openai summary = %+v", openai)
+	}
+	gemini := byKey["gemini"]
+	if gemini.PlannedLines != 5 || gemini.ActualLines != 2 || gemini.ValidReceipts != 0 ||
+		gemini.EntryCount != 0 || gemini.Missing != 5 || gemini.ManualOnly != 0 || len(gemini.ManualLineIDs) != 0 {
+		t.Fatalf("gemini summary = %+v", gemini)
+	}
+}
+
+func TestServiceCatalogSelectsEvidenceByExecutor(t *testing.T) {
+	now := time.Date(2026, 12, 28, 18, 0, 0, 0, time.Local)
+	stamp := now.Format(nodeCheckTimeLayout)
+	withExecutor := func(id int, providers ...UnlockProviderResult) Node {
+		node := baseCatalogNode(id, "US", now, nil)
+		for i := range providers {
+			providers[i].CheckedAt = stamp
+			providers[i].ExpiresAt = now.Add(48 * time.Hour).Format(nodeCheckTimeLayout)
+		}
+		node.UnlockSummary = BuildUnlockSummaryJSON(UnlockSummary{Providers: providers, UpdatedAt: stamp})
+		return node
+	}
+	nodes := []Node{
+		withExecutor(51,
+			UnlockProviderResult{Provider: "openai", Status: "available", Region: "US", Executor: "local"},
+			UnlockProviderResult{Provider: "openai", Status: "restricted", Region: "US", Executor: "home"}),
+		withExecutor(52,
+			UnlockProviderResult{Provider: "openai", Status: "restricted", Region: "US", Executor: "local"},
+			UnlockProviderResult{Provider: "openai", Status: "available", Region: "JP", Executor: "home"}),
+	}
+	policy := DefaultServiceCatalogPolicy()
+	policy.Services = []CatalogService{{Key: "openai", Label: "OpenAI", Provider: "openai", Enabled: true}}
+	serviceNames := func(executor string) []string {
+		policy.EvidenceExecutor = executor
+		data, err := BuildServiceCatalog(nodes, policy, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, 0)
+		for _, entry := range data.Entries {
+			if entry.Service == "openai" {
+				names = append(names, entry.Name)
+			}
+		}
+		return names
+	}
+	if got := serviceNames("home"); len(got) != 1 || got[0] != "日本 OpenAI 01" {
+		t.Fatalf("home evidence = %v, want [日本 OpenAI 01]", got)
+	}
+	if got := serviceNames("local"); len(got) != 1 || got[0] != "美国 OpenAI 01" {
+		t.Fatalf("local evidence = %v, want [美国 OpenAI 01]", got)
+	}
+	if got := serviceNames("offline-executor"); len(got) != 0 {
+		t.Fatalf("missing executor must not fall back to another location: %v", got)
 	}
 }

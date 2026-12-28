@@ -72,16 +72,36 @@ func TestAgentNativeResult(t *testing.T) {
 	}
 }
 
-func TestSupplementOnlyCompleteFailure(t *testing.T) {
-	summary := models.UnlockSummary{Providers: []models.UnlockProviderResult{{Provider: "openai", Status: "error"}, {Provider: "claude", Status: "error"}}}
-	if len(missingProviders(summary)) != 2 {
-		t.Fatal("missing failed services")
+func TestSupplementMissingProvidersPerService(t *testing.T) {
+	expected := []string{"openai", "claude", "gemini", "muse"}
+	summary := models.UnlockSummary{Providers: []models.UnlockProviderResult{
+		{Provider: "openai", Status: "available"},
+		{Provider: "claude", Status: "restricted"},
+		{Provider: "gemini", Status: "error"},
+	}}
+	if got := missingProviders(summary, expected); len(got) != 2 || got[0] != "gemini" || got[1] != "muse" {
+		t.Fatalf("missing = %v, want [gemini muse]", got)
 	}
-	for _, status := range []string{"restricted", "unsupported", "available", "unknown"} {
-		summary.Providers[0].Status = status
-		if len(missingProviders(summary)) != 0 {
-			t.Fatalf("duplicated %s", status)
+	for _, status := range []string{"error", "unknown", "partial", "reachable", "untested", "timeout", ""} {
+		summary.Providers[2].Status = status
+		got := missingProviders(summary, []string{"gemini"})
+		if len(got) != 1 || got[0] != "gemini" {
+			t.Fatalf("status %q should be supplemented, got %v", status, got)
 		}
+	}
+	for _, status := range []string{"available", "restricted", "unsupported"} {
+		summary.Providers[2].Status = status
+		if got := missingProviders(summary, []string{"gemini"}); len(got) != 0 {
+			t.Fatalf("terminal status %q must not be retried, got %v", status, got)
+		}
+	}
+	// One explicit refusal does not suppress supplementing another service.
+	summary.Providers = []models.UnlockProviderResult{
+		{Provider: "openai", Status: "restricted"},
+		{Provider: "claude", Status: "unknown"},
+	}
+	if got := missingProviders(summary, []string{"openai", "claude"}); len(got) != 1 || got[0] != "claude" {
+		t.Fatalf("refusal affected other service, got %v", got)
 	}
 }
 
@@ -123,5 +143,40 @@ func TestRemoteChecksIsolatesChainLinesInsteadOfAbortingBatch(t *testing.T) {
 		if got := run.failureStatus(node.ID, false); got != "timeout" {
 			t.Fatalf("local failure status = %q, want timeout", got)
 		}
+	}
+}
+
+func TestApplySupplementReceiptsOnlyUpdatesRequestedServices(t *testing.T) {
+	original := models.BuildUnlockSummaryJSON(models.UnlockSummary{Providers: []models.UnlockProviderResult{
+		{Provider: "openai", Status: "available", Region: "US", Reason: "kept"},
+		{Provider: "gemini", Status: "error", Reason: "timeout"},
+	}})
+	results := []models.SpeedTestResult{{NodeID: 7, UnlockSummary: original}}
+	extra := map[int]probewire.Result{7: {
+		ID:     7,
+		Status: "checked",
+		Services: map[string][2]string{
+			"gemini": {"available", "JP"},
+			"claude": {"available", "JP"},
+		},
+	}}
+	requested := map[int][]string{7: {"gemini", "claude"}}
+	applySupplementReceipts(results, extra, requested)
+	summary := models.ParseUnlockSummary(results[0].UnlockSummary)
+	got := map[string]models.UnlockProviderResult{}
+	for _, item := range summary.Providers {
+		got[item.Provider] = item
+	}
+	if got["openai"].Status != "available" || got["openai"].Reason != "kept" {
+		t.Fatalf("unrequested service changed: %+v", got["openai"])
+	}
+	if got["gemini"].Status != "available" || got["gemini"].Region != "JP" {
+		t.Fatalf("requested service not updated: %+v", got["gemini"])
+	}
+	if got["claude"].Status != "available" || got["claude"].Region != "JP" {
+		t.Fatalf("missing service not appended: %+v", got["claude"])
+	}
+	if len(summary.Providers) != 3 {
+		t.Fatalf("unexpected providers: %+v", summary.Providers)
 	}
 }

@@ -210,13 +210,10 @@ func evaluateGoogleSearchProbe(runtime UnlockRuntime, resp *unlockHTTPResponse) 
 }
 
 func googleSearchMarkersPresent(body string) bool {
-	// Google answers non-JS clients with a 200 "Google Search" shell that
-	// points at /httpservice/retry/enablejs and id="yvlrue". It still proves
-	// the search entry is reachable without a consent/captcha/region block.
-	for _, marker := range []string{
-		`id="search"`, `id="rso"`, `id="result-stats"`, `id="main"`,
-		`enablejs`, `id="yvlrue"`, `<title>google search`,
-	} {
+	// Empty main, title-only, enablejs/yvlrue shells and other JavaScript
+	// interstitials arrive with HTTP 200 but do not prove search works.
+	// Require a real results container instead.
+	for _, marker := range []string{`id="search"`, `id="rso"`, `id="result-stats"`} {
 		if strings.Contains(body, marker) {
 			return true
 		}

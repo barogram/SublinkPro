@@ -36,11 +36,17 @@ const (
 )
 
 type UnlockProviderResult struct {
-	Provider string `json:"provider"`
-	Status   string `json:"status"`
-	Region   string `json:"region,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Detail   string `json:"detail,omitempty"`
+	Provider     string `json:"provider"`
+	Status       string `json:"status"`
+	Region       string `json:"region,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	Detail       string `json:"detail,omitempty"`
+	CheckedAt    string `json:"checkedAt,omitempty"`
+	ExpiresAt    string `json:"expiresAt,omitempty"`
+	Path         string `json:"path,omitempty"`
+	RegionSource string `json:"regionSource,omitempty"`
+	Criterion    string `json:"criterion,omitempty"`
+	Executor     string `json:"executor,omitempty"`
 }
 
 type UnlockSummary struct {

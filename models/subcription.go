@@ -860,7 +860,7 @@ func (sub *Subcription) GetSub(clientType string) error {
 
 	// 可选：按已发布的服务名单展开别名（仅当订阅配置 service_catalog=true）。
 	if subscriptionServiceCatalogEnabled(sub.Config) {
-		expanded, found, err := ExpandServiceCatalogNodes(sub.Nodes)
+		expanded, found, err := ExpandServiceCatalogNodes(sub.Nodes, catalogClientForSubscription(clientType))
 		if err != nil {
 			return err
 		}
@@ -871,6 +871,23 @@ func (sub *Subcription) GetSub(clientType string) error {
 	}
 
 	return nil
+}
+
+// catalogClientForSubscription maps the subscription request to the protocol
+// client filter used before final catalog numbering. "none" keeps every line.
+func catalogClientForSubscription(clientType string) string {
+	switch strings.ToLower(strings.TrimSpace(clientType)) {
+	case "none":
+		return ""
+	case "surge":
+		return protocol.ClientSurge
+	case "v2ray", "uri":
+		return protocol.ClientV2ray
+	case "mihomo":
+		return protocol.ClientMihomo
+	default:
+		return protocol.ClientClash
+	}
 }
 
 func subscriptionServiceCatalogEnabled(raw string) bool {

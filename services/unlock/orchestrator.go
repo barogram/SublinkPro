@@ -1,6 +1,7 @@
 package unlock
 
 import (
+	"strings"
 	"sublink/models"
 	"sublink/services/mihomo"
 	"sublink/utils"
@@ -19,7 +20,22 @@ func CheckUnlock(nodeLink string, timeout time.Duration, landingCountry string, 
 	return CheckUnlockWithAdapter(proxyAdapter, timeout, landingCountry, providers)
 }
 
+const (
+	unlockCriterionVersion = "2026-12-28"
+	unlockEvidenceTTL      = 48 * time.Hour
+)
+
 func CheckUnlockWithAdapter(proxyAdapter constant.Proxy, timeout time.Duration, landingCountry string, providers []string) models.UnlockSummary {
+	return checkUnlockWithAdapter(proxyAdapter, timeout, landingCountry, providers, "local")
+}
+
+// CheckUnlockWithAdapterFrom marks where unlock evidence was collected so
+// eligibility can keep remote and controller results apart.
+func CheckUnlockWithAdapterFrom(proxyAdapter constant.Proxy, timeout time.Duration, landingCountry string, providers []string, executor string) models.UnlockSummary {
+	return checkUnlockWithAdapter(proxyAdapter, timeout, landingCountry, providers, executor)
+}
+
+func checkUnlockWithAdapter(proxyAdapter constant.Proxy, timeout time.Duration, landingCountry string, providers []string, executor string) models.UnlockSummary {
 	requestedProviders := providers
 	providerList := ResolveUnlockProviders(requestedProviders)
 	if len(requestedProviders) == 0 {
@@ -57,11 +73,34 @@ func CheckUnlockWithAdapter(proxyAdapter constant.Proxy, timeout time.Duration, 
 			if result.Provider == "" {
 				result.Provider = providerName
 			}
+			stampUnlockEvidence(&result, executor)
 			results[index] = result
 		}(idx, provider)
 	}
 	wg.Wait()
-	return models.UnlockSummary{Providers: results, UpdatedAt: time.Now().Format("2006-01-02 15:04:05")}
+	return models.UnlockSummary{Providers: results, UpdatedAt: time.Now().Format(UnlockTimeLayout)}
+}
+
+// UnlockTimeLayout matches Node check timestamps.
+const UnlockTimeLayout = "2006-01-02 15:04:05"
+
+func stampUnlockEvidence(result *models.UnlockProviderResult, executor string) {
+	now := time.Now()
+	if strings.TrimSpace(result.CheckedAt) == "" {
+		result.CheckedAt = now.Format(UnlockTimeLayout)
+	}
+	if strings.TrimSpace(result.ExpiresAt) == "" {
+		result.ExpiresAt = now.Add(unlockEvidenceTTL).Format(UnlockTimeLayout)
+	}
+	if strings.TrimSpace(result.Criterion) == "" {
+		result.Criterion = unlockCriterionVersion
+	}
+	if strings.TrimSpace(result.Executor) == "" {
+		result.Executor = executor
+	}
+	if strings.TrimSpace(result.RegionSource) == "" && strings.TrimSpace(result.Region) != "" {
+		result.RegionSource = result.Provider
+	}
 }
 
 func buildUnlockErrorResults(providers []string, reason string) []models.UnlockProviderResult {

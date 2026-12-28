@@ -34,18 +34,20 @@ type CatalogService struct {
 // ServiceCatalogPolicy is the persisted configuration for generated service
 // lists and their display names. Empty optional fields normalize to defaults.
 type ServiceCatalogPolicy struct {
-	MinSpeedKiBps      int               `json:"minSpeedKiBps"`
-	MaxSpeedAgeHours   int               `json:"maxSpeedAgeHours"`
-	MaxUnlockAgeHours  int               `json:"maxUnlockAgeHours"`
-	Services           []CatalogService  `json:"services"`
-	RegionNames        map[string]string `json:"regionNames,omitempty"`
-	RegionOrder        []string          `json:"regionOrder,omitempty"`
-	LockedSources      []string          `json:"lockedSources,omitempty"`
-	LockedGroups       []string          `json:"lockedGroups,omitempty"`
-	LockedTags         []string          `json:"lockedTags,omitempty"`
-	LockMarker         string            `json:"lockMarker,omitempty"`
-	ServiceNamePattern string            `json:"serviceNamePattern,omitempty"`
-	GenericNamePattern string            `json:"genericNamePattern,omitempty"`
+	MinSpeedKiBps           int               `json:"minSpeedKiBps"`
+	MaxSpeedAgeHours        int               `json:"maxSpeedAgeHours"`
+	MaxConnectivityAgeHours int               `json:"maxConnectivityAgeHours"`
+	MaxUnlockAgeHours       int               `json:"maxUnlockAgeHours"`
+	EvidenceExecutor        string            `json:"evidenceExecutor,omitempty"`
+	Services                []CatalogService  `json:"services"`
+	RegionNames             map[string]string `json:"regionNames,omitempty"`
+	RegionOrder             []string          `json:"regionOrder,omitempty"`
+	LockedSources           []string          `json:"lockedSources,omitempty"`
+	LockedGroups            []string          `json:"lockedGroups,omitempty"`
+	LockedTags              []string          `json:"lockedTags,omitempty"`
+	LockMarker              string            `json:"lockMarker,omitempty"`
+	ServiceNamePattern      string            `json:"serviceNamePattern,omitempty"`
+	GenericNamePattern      string            `json:"genericNamePattern,omitempty"`
 }
 
 // ServiceCatalogEntry is one generated output name. It references a source
@@ -63,30 +65,35 @@ type ServiceCatalogEntry struct {
 	Protocol    string            `json:"protocol,omitempty"`
 	Group       string            `json:"group,omitempty"`
 	Evidence    map[string]string `json:"evidence,omitempty"`
+	ExpiresAt   string            `json:"expiresAt,omitempty"`
 }
 
 type ServiceCatalogServiceSummary struct {
-	Key         string `json:"key"`
-	Label       string `json:"label"`
-	Enabled     bool   `json:"enabled"`
-	ActualLines int    `json:"actualLines"`
-	EntryCount  int    `json:"entryCount"`
-	Missing     int    `json:"missing"`
-	ManualOnly  int    `json:"manualOnly"`
+	Key           string `json:"key"`
+	Label         string `json:"label"`
+	Enabled       bool   `json:"enabled"`
+	PlannedLines  int    `json:"plannedLines"`
+	ActualLines   int    `json:"actualLines"`
+	ValidReceipts int    `json:"validReceipts"`
+	EntryCount    int    `json:"entryCount"`
+	Missing       int    `json:"missing"`
+	ManualOnly    int    `json:"manualOnly"`
+	ManualLineIDs []int  `json:"manualLineIds,omitempty"`
 }
 
 type ServiceCatalogSummary struct {
-	TotalLines     int                            `json:"totalLines"`
-	Isolated       int                            `json:"isolated"`
-	Unreachable    int                            `json:"unreachable"`
-	NotMeasured    int                            `json:"notMeasured"`
-	StaleSpeed     int                            `json:"staleSpeed"`
-	LowSpeed       int                            `json:"lowSpeed"`
-	Qualified      int                            `json:"qualified"`
-	GenericEntries int                            `json:"genericEntries"`
-	ServiceEntries int                            `json:"serviceEntries"`
-	TotalEntries   int                            `json:"totalEntries"`
-	Services       []ServiceCatalogServiceSummary `json:"services"`
+	TotalLines        int                            `json:"totalLines"`
+	Isolated          int                            `json:"isolated"`
+	Unreachable       int                            `json:"unreachable"`
+	StaleConnectivity int                            `json:"staleConnectivity"`
+	NotMeasured       int                            `json:"notMeasured"`
+	StaleSpeed        int                            `json:"staleSpeed"`
+	LowSpeed          int                            `json:"lowSpeed"`
+	Qualified         int                            `json:"qualified"`
+	GenericEntries    int                            `json:"genericEntries"`
+	ServiceEntries    int                            `json:"serviceEntries"`
+	TotalEntries      int                            `json:"totalEntries"`
+	Services          []ServiceCatalogServiceSummary `json:"services"`
 }
 
 // ServiceCatalogSnapshot stores an immutable generated catalog version.
@@ -121,13 +128,14 @@ func defaultRegionNames() map[string]string {
 // thresholds are opt-in so existing data does not silently change.
 func DefaultServiceCatalogPolicy() ServiceCatalogPolicy {
 	return ServiceCatalogPolicy{
-		MaxSpeedAgeHours:   48,
-		MaxUnlockAgeHours:  48,
-		LockMarker:         "🔒",
-		RegionNames:        defaultRegionNames(),
-		RegionOrder:        []string{"US", "JP", "SG"},
-		ServiceNamePattern: DefaultServiceCatalogServicePattern,
-		GenericNamePattern: DefaultServiceCatalogGenericPattern,
+		MaxSpeedAgeHours:        48,
+		MaxConnectivityAgeHours: 48,
+		MaxUnlockAgeHours:       48,
+		LockMarker:              "🔒",
+		RegionNames:             defaultRegionNames(),
+		RegionOrder:             []string{"US", "JP", "SG"},
+		ServiceNamePattern:      DefaultServiceCatalogServicePattern,
+		GenericNamePattern:      DefaultServiceCatalogGenericPattern,
 		Services: []CatalogService{
 			{Key: "youtube", Label: "YouTube", Provider: "youtube_premium", NonCNProviders: []string{"google_region"}, Enabled: true},
 			{Key: "google", Label: "Google", Provider: "google_region", SupportProviders: []string{"google_search"}, NonCNProviders: []string{"google_region"}, Enabled: true},
@@ -179,11 +187,17 @@ func NormalizeServiceCatalogPolicy(input ServiceCatalogPolicy) (ServiceCatalogPo
 	if policy.MaxSpeedAgeHours < 0 || policy.MaxSpeedAgeHours > 24*30 {
 		return policy, errors.New("速度有效期必须在 0 到 720 小时之间")
 	}
+	if policy.MaxConnectivityAgeHours < 0 || policy.MaxConnectivityAgeHours > 24*30 {
+		return policy, errors.New("连通性有效期必须在 0 到 720 小时之间")
+	}
 	if policy.MaxUnlockAgeHours < 0 || policy.MaxUnlockAgeHours > 24*30 {
 		return policy, errors.New("解锁结果有效期必须在 0 到 720 小时之间")
 	}
 	if policy.MaxSpeedAgeHours == 0 {
 		policy.MaxSpeedAgeHours = 48
+	}
+	if policy.MaxConnectivityAgeHours == 0 {
+		policy.MaxConnectivityAgeHours = 48
 	}
 	if policy.MaxUnlockAgeHours == 0 {
 		policy.MaxUnlockAgeHours = 48
@@ -223,6 +237,7 @@ func NormalizeServiceCatalogPolicy(input ServiceCatalogPolicy) (ServiceCatalogPo
 		order = []string{"US", "JP", "SG"}
 	}
 	policy.RegionOrder = normalizeCatalogStrings(order)
+	policy.EvidenceExecutor = strings.TrimSpace(policy.EvidenceExecutor)
 	policy.LockedSources = normalizeCatalogStrings(policy.LockedSources)
 	policy.LockedGroups = normalizeCatalogStrings(policy.LockedGroups)
 	policy.LockedTags = normalizeCatalogStrings(policy.LockedTags)

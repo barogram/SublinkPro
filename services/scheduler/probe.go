@@ -101,48 +101,109 @@ func (r *probeRun) delayFailure(id int, invalidDialer bool) string {
 	return constants.StatusTimeout
 }
 
-func missingProviders(summary models.UnlockSummary) []string {
-	var providers []string
-	for _, v := range summary.Providers {
-		if v.Status != models.UnlockStatusError {
-			return nil
+func providerNeedsSupplement(status string) bool {
+	switch models.NormalizeUnlockStatus(status) {
+	case models.UnlockStatusAvailable, models.UnlockStatusRestricted, models.UnlockStatusUnsupported:
+		return false
+	default:
+		return true
+	}
+}
+
+// missingProviders reports each provider without a terminal result. Missing
+// entries, errors, timeouts and unknown/partial answers are retried
+// independently; explicit refusals stay final.
+func missingProviders(summary models.UnlockSummary, expected []string) []string {
+	known := make(map[string]models.UnlockProviderResult, len(summary.Providers))
+	order := make([]string, 0, len(summary.Providers))
+	for _, item := range summary.Providers {
+		key := models.NormalizeUnlockProvider(item.Provider)
+		if key == "" {
+			continue
 		}
-		providers = append(providers, v.Provider)
+		if _, exists := known[key]; !exists {
+			order = append(order, key)
+		}
+		known[key] = item
+	}
+	candidates := models.NormalizeUnlockProviders(expected)
+	if len(candidates) == 0 {
+		candidates = order
+	}
+	providers := make([]string, 0, len(candidates))
+	for _, provider := range candidates {
+		item, ok := known[provider]
+		if !ok || providerNeedsSupplement(item.Status) {
+			providers = append(providers, provider)
+		}
 	}
 	return providers
 }
 
-func (r *probeRun) finish(ctx context.Context, nodes []models.Node, results []models.SpeedTestResult, unlock bool) error {
+func (r *probeRun) finish(ctx context.Context, nodes []models.Node, results []models.SpeedTestResult, unlock bool, unlockProviders []string) error {
 	links := map[int]string{}
 	for _, n := range nodes {
 		links[n.ID] = n.Link
 	}
 	var jobs []probewire.Job
+	requested := map[int][]string{}
 	for _, v := range results {
 		if r.usesRemote(v.NodeID) && r.Supplement && unlock && v.DelayStatus == constants.StatusSuccess {
-			providers := missingProviders(models.ParseUnlockSummary(v.UnlockSummary))
+			providers := missingProviders(models.ParseUnlockSummary(v.UnlockSummary), unlockProviders)
 			if len(providers) > 0 {
 				jobs = append(jobs, probewire.Job{ID: v.NodeID, Link: links[v.NodeID], Providers: providers})
+				requested[v.NodeID] = providers
 			}
 		}
+	}
+	if len(jobs) == 0 {
+		return ctx.Err()
 	}
 	extra, err := r.Run(ctx, jobs)
 	if err != nil {
 		return err
 	}
-	for i, v := range results {
+	for _, v := range results {
 		current, found := models.GetNodeByID(v.NodeID)
 		if !found || current.Link != links[v.NodeID] {
 			return fmt.Errorf("节点已变更，忽略本批结果")
 		}
-		if report, ok := extra[v.NodeID]; ok {
-			summary := models.ParseUnlockSummary(v.UnlockSummary)
-			for idx, item := range summary.Providers {
-				observed := report.Services[item.Provider]
-				summary.Providers[idx] = models.UnlockProviderResult{Provider: item.Provider, Status: observed[0], Region: observed[1]}
-			}
-			results[i].UnlockSummary = models.BuildUnlockSummaryJSON(summary)
-		}
 	}
+	applySupplementReceipts(results, extra, requested)
 	return ctx.Err()
+}
+
+// applySupplementReceipts replaces only the providers requested for each line
+// and preserves every other recorded service result.
+func applySupplementReceipts(results []models.SpeedTestResult, extra map[int]probewire.Result, requested map[int][]string) {
+	for i := range results {
+		v := results[i]
+		report, ok := extra[v.NodeID]
+		if !ok {
+			continue
+		}
+		summary := models.ParseUnlockSummary(v.UnlockSummary)
+		positions := make(map[string]int, len(summary.Providers))
+		for idx, item := range summary.Providers {
+			positions[models.NormalizeUnlockProvider(item.Provider)] = idx
+		}
+		for _, provider := range requested[v.NodeID] {
+			observed, ok := report.Services[provider]
+			if !ok {
+				continue
+			}
+			status := models.NormalizeUnlockStatus(observed[0])
+			if status == "" {
+				continue
+			}
+			updated := models.UnlockProviderResult{Provider: provider, Status: status, Region: observed[1]}
+			if idx, exists := positions[provider]; exists {
+				summary.Providers[idx] = updated
+				continue
+			}
+			summary.Providers = append(summary.Providers, updated)
+			positions[provider] = len(summary.Providers) - 1
+		}
+		results[i].UnlockSummary = models.BuildUnlockSummaryJSON(summary)
+	}
 }

@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"sublink/constants"
+	"sublink/node/protocol"
 
 	"gorm.io/gorm"
 )
@@ -57,27 +59,28 @@ func checkFresh(checkedAt string, maxAgeHours int, now time.Time) bool {
 }
 
 // NodeCatalogFingerprint identifies a line's connection identity so a catalog
-// entry cannot be applied after the underlying line is replaced.
+// entry cannot be applied after the underlying line or its dialer chain changes.
 func NodeCatalogFingerprint(node Node) string {
-	if value := strings.TrimSpace(node.ContentHash); value != "" {
-		return value
+	base := strings.TrimSpace(node.ContentHash)
+	if base == "" {
+		base = strings.TrimSpace(node.LinkHash)
 	}
-	if value := strings.TrimSpace(node.LinkHash); value != "" {
-		return value
+	if base == "" {
+		if node.Link == "" {
+			return ""
+		}
+		sum := sha256.Sum256([]byte(node.Link))
+		base = hex.EncodeToString(sum[:])
 	}
-	if node.Link == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(node.Link))
+	chain := strings.TrimSpace(node.DialerProxyName) + "|" + strings.TrimSpace(node.DialerProxyMode) + "|" + strconv.Itoa(node.DialerProxyNodeID)
+	sum := sha256.Sum256([]byte(base + "|" + chain))
 	return hex.EncodeToString(sum[:])
 }
 
-func normalizeCatalogRegion(result UnlockProviderResult, fallback string) string {
-	for _, value := range []string{result.Region, fallback} {
-		code := strings.ToUpper(strings.TrimSpace(value))
-		if len(code) == 2 && code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' && code[1] <= 'Z' {
-			return code
-		}
+func normalizeRegionCode(value string) string {
+	code := strings.ToUpper(strings.TrimSpace(value))
+	if len(code) == 2 && code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' && code[1] <= 'Z' {
+		return code
 	}
 	return ""
 }
@@ -134,34 +137,86 @@ func catalogLocked(node Node, policy ServiceCatalogPolicy) bool {
 	return false
 }
 
-func unlockSummaryFresh(node Node, summary UnlockSummary, policy ServiceCatalogPolicy, now time.Time) bool {
-	checkedAt := node.UnlockCheckAt
-	if strings.TrimSpace(checkedAt) == "" {
-		checkedAt = summary.UpdatedAt
-	}
-	return checkFresh(checkedAt, policy.MaxUnlockAgeHours, now)
-}
-
-func providerResult(summary UnlockSummary, provider string) (UnlockProviderResult, bool) {
+// providerResult returns the evidence for one provider. When the policy
+// pins an executor, evidence from another location is never substituted.
+func providerResult(summary UnlockSummary, provider, executor string) (UnlockProviderResult, bool) {
 	key := NormalizeUnlockProvider(provider)
+	executor = strings.TrimSpace(executor)
+	var first UnlockProviderResult
+	found := false
 	for _, result := range summary.Providers {
-		if NormalizeUnlockProvider(result.Provider) == key {
-			return result, true
+		if NormalizeUnlockProvider(result.Provider) != key {
+			continue
 		}
+		if executor != "" {
+			if strings.EqualFold(strings.TrimSpace(result.Executor), executor) {
+				return result, true
+			}
+			continue
+		}
+		if !found {
+			first, found = result, true
+		}
+	}
+	if executor == "" && found {
+		return first, true
 	}
 	return UnlockProviderResult{}, false
 }
 
-func catalogProviderAvailable(summary UnlockSummary, provider, nodeRegion string) (UnlockProviderResult, string, bool) {
-	result, ok := providerResult(summary, provider)
-	if !ok || NormalizeUnlockStatus(result.Status) != UnlockStatusAvailable {
-		return result, "", false
+func providerCheckedAt(node Node, summary UnlockSummary, result UnlockProviderResult) string {
+	if value := strings.TrimSpace(result.CheckedAt); value != "" {
+		return value
 	}
-	region := normalizeCatalogRegion(result, nodeRegion)
-	if region == "" {
-		return result, "", false
+	if value := strings.TrimSpace(node.UnlockCheckAt); value != "" {
+		return value
 	}
-	return result, region, true
+	return strings.TrimSpace(summary.UpdatedAt)
+}
+
+// providerEvidenceFresh validates one provider record independently so a fresh
+// home receipt can stand on its own timestamps even when node-level metadata
+// came from another executor.
+func providerEvidenceFresh(node Node, summary UnlockSummary, result UnlockProviderResult, policy ServiceCatalogPolicy, now time.Time) bool {
+	checkedAt, ok := parseNodeCheckTime(providerCheckedAt(node, summary, result))
+	if !ok || checkedAt.After(now.Add(5*time.Minute)) {
+		return false
+	}
+	if now.Sub(checkedAt) > time.Duration(policy.MaxUnlockAgeHours)*time.Hour {
+		return false
+	}
+	if value := strings.TrimSpace(result.ExpiresAt); value != "" {
+		expiresAt, ok := parseNodeCheckTime(value)
+		if !ok || now.After(expiresAt) {
+			return false
+		}
+	}
+	return true
+}
+
+func providerExpiry(node Node, summary UnlockSummary, result UnlockProviderResult, policy ServiceCatalogPolicy) time.Time {
+	checkedAt, ok := parseNodeCheckTime(providerCheckedAt(node, summary, result))
+	if !ok {
+		return time.Time{}
+	}
+	expiry := checkedAt.Add(time.Duration(policy.MaxUnlockAgeHours) * time.Hour)
+	if value := strings.TrimSpace(result.ExpiresAt); value != "" {
+		declared, ok := parseNodeCheckTime(value)
+		if !ok || declared.Before(expiry) {
+			return declared
+		}
+	}
+	return expiry
+}
+
+func earlierExpiry(current, candidate time.Time) time.Time {
+	if candidate.IsZero() {
+		return current
+	}
+	if current.IsZero() || candidate.Before(current) {
+		return candidate
+	}
+	return current
 }
 
 type catalogServiceMatch struct {
@@ -169,49 +224,68 @@ type catalogServiceMatch struct {
 	region     string
 	manualOnly bool
 	evidence   map[string]string
+	expiresAt  time.Time
 }
 
-func matchCatalogService(node Node, summary UnlockSummary, service CatalogService, summaryFresh bool, policy ServiceCatalogPolicy, nodeRegion string) catalogServiceMatch {
+func matchCatalogService(node Node, summary UnlockSummary, service CatalogService, policy ServiceCatalogPolicy, now time.Time) catalogServiceMatch {
 	match := catalogServiceMatch{}
-	primary, ok := providerResult(summary, service.Provider)
+	primary, ok := providerResult(summary, service.Provider, policy.EvidenceExecutor)
 	if !ok {
 		return match
 	}
-	if status := NormalizeUnlockStatus(primary.Status); status == UnlockStatusPartial || status == UnlockStatusReachable {
+	if !providerEvidenceFresh(node, summary, primary, policy, now) {
+		return match
+	}
+	primaryStatus := NormalizeUnlockStatus(primary.Status)
+	primaryRegion := normalizeRegionCode(primary.Region)
+	if primaryStatus == UnlockStatusPartial || primaryStatus == UnlockStatusReachable {
 		match.manualOnly = true
-	}
-	if !summaryFresh {
+		match.region = primaryRegion
+		match.evidence = map[string]string{service.Provider: primaryStatus + ":" + primaryRegion}
+		match.expiresAt = providerExpiry(node, summary, primary, policy)
 		return match
 	}
-	primaryResult, region, ok := catalogProviderAvailable(summary, service.Provider, nodeRegion)
-	if !ok {
+	if primaryStatus != UnlockStatusAvailable {
 		return match
 	}
-	evidence := map[string]string{service.Provider: primaryResult.Status + ":" + region}
+	if primaryRegion == "" || primaryRegion == "CN" {
+		return match
+	}
+	evidence := map[string]string{service.Provider: primaryStatus + ":" + primaryRegion}
+	expiry := providerExpiry(node, summary, primary, policy)
+	checkRequired := func(provider string, requireRegion, requireNonCN bool) bool {
+		result, ok := providerResult(summary, provider, policy.EvidenceExecutor)
+		if !ok || NormalizeUnlockStatus(result.Status) != UnlockStatusAvailable {
+			return false
+		}
+		if !providerEvidenceFresh(node, summary, result, policy, now) {
+			return false
+		}
+		region := normalizeRegionCode(result.Region)
+		if (requireRegion || requireNonCN) && region == "" {
+			return false
+		}
+		if requireNonCN && region == "CN" {
+			return false
+		}
+		evidence[provider] = NormalizeUnlockStatus(result.Status) + ":" + region
+		expiry = earlierExpiry(expiry, providerExpiry(node, summary, result, policy))
+		return true
+	}
 	for _, required := range service.SupportProviders {
-		result, requiredRegion, ok := catalogProviderAvailable(summary, required, nodeRegion)
-		if !ok {
+		if !checkRequired(required, false, false) {
 			return match
 		}
-		evidence[required] = result.Status + ":" + requiredRegion
 	}
 	for _, required := range service.NonCNProviders {
-		result, requiredRegion, ok := catalogProviderAvailable(summary, required, nodeRegion)
-		if !ok {
+		if !checkRequired(required, false, true) {
 			return match
 		}
-		if requiredRegion == "CN" {
-			return match
-		}
-		evidence[required] = result.Status + ":" + requiredRegion
 	}
-	if region == "CN" {
-		return match
-	}
-	_ = policy
 	match.eligible = true
-	match.region = region
+	match.region = primaryRegion
 	match.evidence = evidence
+	match.expiresAt = expiry
 	return match
 }
 
@@ -286,7 +360,30 @@ func catalogRegionName(policy ServiceCatalogPolicy, region string) string {
 	return region
 }
 
-func makeCatalogEntry(line catalogLine, policy ServiceCatalogPolicy, service CatalogService, index int, evidence map[string]string) ServiceCatalogEntry {
+func catalogServiceByKey(policy ServiceCatalogPolicy, key string) (CatalogService, bool) {
+	for _, service := range policy.Services {
+		if service.Key == key {
+			return service, true
+		}
+	}
+	return CatalogService{}, false
+}
+
+func lineExpiresAt(line catalogLine, policy ServiceCatalogPolicy) string {
+	var expiry time.Time
+	if checkedAt, ok := parseNodeCheckTime(line.node.LatencyCheckAt); ok {
+		expiry = earlierExpiry(expiry, checkedAt.Add(time.Duration(policy.MaxConnectivityAgeHours)*time.Hour))
+	}
+	if checkedAt, ok := parseNodeCheckTime(line.node.SpeedCheckAt); ok {
+		expiry = earlierExpiry(expiry, checkedAt.Add(time.Duration(policy.MaxSpeedAgeHours)*time.Hour))
+	}
+	if expiry.IsZero() {
+		return ""
+	}
+	return expiry.Format(nodeCheckTimeLayout)
+}
+
+func makeCatalogEntry(line catalogLine, policy ServiceCatalogPolicy, service CatalogService, index int, evidence map[string]string, expiresAt string) ServiceCatalogEntry {
 	regionName := catalogRegionName(policy, line.region)
 	exitLabel := catalogExitLabel(line.exitType)
 	pattern := policy.GenericNamePattern
@@ -308,6 +405,7 @@ func makeCatalogEntry(line catalogLine, policy ServiceCatalogPolicy, service Cat
 		Protocol:    line.node.Protocol,
 		Group:       line.node.Group,
 		Evidence:    evidence,
+		ExpiresAt:   expiresAt,
 	}
 }
 
@@ -336,6 +434,48 @@ func groupCatalogLines(lines []catalogLine, order []string) [][]catalogLine {
 	return groups
 }
 
+func qualifyCatalogLine(node Node, policy ServiceCatalogPolicy, now time.Time) (catalogLine, string) {
+	// A bundled node has more than one link under one identity; it cannot be
+	// named as one line without dropping or duplicating references.
+	if strings.TrimSpace(node.Link) == "" || strings.TrimSpace(node.Protocol) == "" || len(SplitNodeOutputLinks(node.Link)) != 1 {
+		return catalogLine{}, "isolated"
+	}
+	if node.DelayStatus != constants.StatusSuccess {
+		return catalogLine{}, "unreachable"
+	}
+	if !checkFresh(node.LatencyCheckAt, policy.MaxConnectivityAgeHours, now) {
+		return catalogLine{}, "staleConnectivity"
+	}
+	if node.SpeedStatus != constants.StatusSuccess {
+		return catalogLine{}, "notMeasured"
+	}
+	if !checkFresh(node.SpeedCheckAt, policy.MaxSpeedAgeHours, now) {
+		return catalogLine{}, "staleSpeed"
+	}
+	if policy.MinSpeedKiBps > 0 && node.Speed*1024 < float64(policy.MinSpeedKiBps) {
+		return catalogLine{}, "lowSpeed"
+	}
+	region := normalizeRegionCode(node.LinkCountry)
+	if region == "" {
+		return catalogLine{}, "isolated"
+	}
+	return catalogLine{
+		node:     node,
+		id:       node.ID,
+		region:   region,
+		exitType: catalogExitType(node),
+		locked:   catalogLocked(node, policy),
+	}, "qualified"
+}
+
+func catalogReceiptUsable(status string) bool {
+	switch NormalizeUnlockStatus(status) {
+	case UnlockStatusAvailable, UnlockStatusPartial, UnlockStatusReachable, UnlockStatusRestricted, UnlockStatusUnsupported:
+		return true
+	}
+	return false
+}
+
 // BuildServiceCatalog evaluates all registered lines against the policy and
 // returns a deterministic generic list plus per-service lists.
 func BuildServiceCatalog(nodes []Node, input ServiceCatalogPolicy, now time.Time) (ServiceCatalogData, error) {
@@ -354,44 +494,29 @@ func BuildServiceCatalog(nodes []Node, input ServiceCatalogPolicy, now time.Time
 	}
 	qualified := make([]catalogLine, 0, len(nodes))
 	for _, node := range nodes {
-		if strings.TrimSpace(node.Link) == "" || strings.TrimSpace(node.Protocol) == "" {
+		line, state := qualifyCatalogLine(node, policy, now)
+		switch state {
+		case "isolated":
 			data.Summary.Isolated++
-			continue
-		}
-		if node.DelayStatus != constants.StatusSuccess {
+		case "unreachable":
 			data.Summary.Unreachable++
-			continue
-		}
-		if node.SpeedStatus != constants.StatusSuccess {
+		case "staleConnectivity":
+			data.Summary.StaleConnectivity++
+		case "notMeasured":
 			data.Summary.NotMeasured++
-			continue
-		}
-		if !checkFresh(node.SpeedCheckAt, policy.MaxSpeedAgeHours, now) {
+		case "staleSpeed":
 			data.Summary.StaleSpeed++
-			continue
-		}
-		thresholdKiBps := float64(policy.MinSpeedKiBps)
-		if policy.MinSpeedKiBps > 0 && node.Speed*1024 < thresholdKiBps {
+		case "lowSpeed":
 			data.Summary.LowSpeed++
-			continue
+		case "qualified":
+			qualified = append(qualified, line)
 		}
-		region := strings.ToUpper(strings.TrimSpace(node.LinkCountry))
-		if len(region) != 2 {
-			region = ""
-		}
-		qualified = append(qualified, catalogLine{
-			node:     node,
-			id:       node.ID,
-			region:   region,
-			exitType: catalogExitType(node),
-			locked:   catalogLocked(node, policy),
-		})
 	}
 	data.Summary.Qualified = len(qualified)
 
 	for _, group := range groupCatalogLines(qualified, policy.RegionOrder) {
 		for index, line := range group {
-			data.Entries = append(data.Entries, makeCatalogEntry(line, policy, CatalogService{}, index+1, nil))
+			data.Entries = append(data.Entries, makeCatalogEntry(line, policy, CatalogService{}, index+1, nil, lineExpiresAt(line, policy)))
 		}
 	}
 	data.Summary.GenericEntries = len(data.Entries)
@@ -400,15 +525,23 @@ func BuildServiceCatalog(nodes []Node, input ServiceCatalogPolicy, now time.Time
 		summary := ServiceCatalogServiceSummary{Key: service.Key, Label: service.Label, Enabled: service.Enabled}
 		entries := make([]ServiceCatalogEntry, 0)
 		if service.Enabled {
-			summary.ActualLines = len(qualified)
+			summary.PlannedLines = len(qualified)
 			matchedByRegion := map[string][]catalogLine{}
 			evidenceByID := map[int]map[string]string{}
+			expiryByID := map[int]string{}
+			manualIDs := make([]int, 0)
 			for _, line := range qualified {
 				summaryData := ParseUnlockSummary(line.node.UnlockSummary)
-				fresh := unlockSummaryFresh(line.node, summaryData, policy, now)
-				match := matchCatalogService(line.node, summaryData, service, fresh, policy, line.region)
+				if result, ok := providerResult(summaryData, service.Provider, policy.EvidenceExecutor); ok {
+					summary.ActualLines++
+					if catalogReceiptUsable(result.Status) && providerEvidenceFresh(line.node, summaryData, result, policy, now) {
+						summary.ValidReceipts++
+					}
+				}
+				match := matchCatalogService(line.node, summaryData, service, policy, now)
 				if match.manualOnly {
-					summary.ManualOnly++
+					manualIDs = append(manualIDs, line.id)
+					continue
 				}
 				if !match.eligible {
 					continue
@@ -419,6 +552,16 @@ func BuildServiceCatalog(nodes []Node, input ServiceCatalogPolicy, now time.Time
 				}
 				matchedByRegion[item.region] = append(matchedByRegion[item.region], item)
 				evidenceByID[item.id] = match.evidence
+				if match.expiresAt.IsZero() {
+					expiryByID[item.id] = ""
+				} else {
+					expiryByID[item.id] = match.expiresAt.Format(nodeCheckTimeLayout)
+				}
+			}
+			sort.Ints(manualIDs)
+			summary.ManualOnly = len(manualIDs)
+			if len(manualIDs) > 0 {
+				summary.ManualLineIDs = manualIDs
 			}
 			regions := make([]string, 0, len(matchedByRegion))
 			for region := range matchedByRegion {
@@ -435,11 +578,11 @@ func BuildServiceCatalog(nodes []Node, input ServiceCatalogPolicy, now time.Time
 				group := matchedByRegion[region]
 				sortCatalogLines(group)
 				for index, line := range group {
-					entries = append(entries, makeCatalogEntry(line, policy, service, index+1, evidenceByID[line.id]))
+					entries = append(entries, makeCatalogEntry(line, policy, service, index+1, evidenceByID[line.id], expiryByID[line.id]))
 				}
 			}
 			summary.EntryCount = len(entries)
-			summary.Missing = summary.ActualLines - summary.EntryCount
+			summary.Missing = summary.PlannedLines - summary.EntryCount
 			if summary.Missing < 0 {
 				summary.Missing = 0
 			}
@@ -472,10 +615,16 @@ func ParseServiceCatalogSnapshot(row ServiceCatalogSnapshot) (ServiceCatalogPoli
 	return policy, summary, entries, nil
 }
 
-// ExpandServiceCatalogNodes expands an opt-in subscription's filtered nodes
-// into the active catalog's generic and service aliases. Lines whose identity
-// changed after publication are skipped instead of carrying over a stale name.
-func ExpandServiceCatalogNodes(nodes []Node) ([]Node, bool, error) {
+type expandedCatalogEntry struct {
+	entry ServiceCatalogEntry
+	line  catalogLine
+}
+
+// ExpandServiceCatalogNodes delivers the active catalog to one already
+// filtered subscription. Eligibility is revalidated at delivery time, removed
+// lines are revoked, and each (service, region) group is renumbered from 01
+// after subscription and client filtering.
+func ExpandServiceCatalogNodes(nodes []Node, client string) ([]Node, bool, error) {
 	row, err := ActiveServiceCatalogSnapshot()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -483,22 +632,92 @@ func ExpandServiceCatalogNodes(nodes []Node) ([]Node, bool, error) {
 		}
 		return nil, false, err
 	}
-	_, _, entries, err := ParseServiceCatalogSnapshot(row)
+	policy, _, entries, err := ParseServiceCatalogSnapshot(row)
 	if err != nil {
 		return nil, false, errors.New("服务名单快照损坏")
 	}
+	policy, err = NormalizeServiceCatalogPolicy(policy)
+	if err != nil {
+		return nil, false, err
+	}
+	now := time.Now()
 	byID := make(map[int]Node, len(nodes))
 	for _, node := range nodes {
 		byID[node.ID] = node
 	}
-	expanded := make([]Node, 0, len(entries))
+	type groupKey struct {
+		service string
+		region  string
+	}
+	groups := map[groupKey][]expandedCatalogEntry{}
+	order := make([]groupKey, 0)
+	seenLine := map[groupKey]map[int]bool{}
 	for _, entry := range entries {
 		node, ok := byID[entry.LineID]
 		if !ok || NodeCatalogFingerprint(node) != entry.Fingerprint {
 			continue
 		}
-		node.CatalogName = entry.Name
-		expanded = append(expanded, node)
+		if client != "" && !protocol.SupportsClientForLink(node.Link, client) {
+			continue
+		}
+		line, state := qualifyCatalogLine(node, policy, now)
+		if state != "qualified" {
+			continue
+		}
+		if entry.ExitType != line.exitType || entry.Locked != line.locked {
+			continue
+		}
+		if entry.Service == "" {
+			if entry.Region != line.region {
+				continue
+			}
+		} else {
+			service, ok := catalogServiceByKey(policy, entry.Service)
+			if !ok || !service.Enabled {
+				continue
+			}
+			summaryData := ParseUnlockSummary(node.UnlockSummary)
+			match := matchCatalogService(node, summaryData, service, policy, now)
+			if !match.eligible || match.region != entry.Region {
+				continue
+			}
+			line.region = match.region
+		}
+		if value := strings.TrimSpace(entry.ExpiresAt); value != "" {
+			expiresAt, ok := parseNodeCheckTime(value)
+			if !ok || now.After(expiresAt) {
+				continue
+			}
+		}
+		key := groupKey{service: entry.Service, region: line.region}
+		if seenLine[key] == nil {
+			seenLine[key] = map[int]bool{}
+		}
+		if seenLine[key][line.id] {
+			continue
+		}
+		seenLine[key][line.id] = true
+		if _, exists := groups[key]; !exists {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], expandedCatalogEntry{entry: entry, line: line})
+	}
+
+	expanded := make([]Node, 0)
+	for _, key := range order {
+		service, _ := catalogServiceByKey(policy, key.service)
+		for index, item := range groups[key] {
+			line := item.line
+			pattern := policy.GenericNamePattern
+			label := ""
+			if key.service != "" {
+				pattern = policy.ServiceNamePattern
+				label = service.Label
+			}
+			node := byID[line.id]
+			node.CatalogName = renderCatalogName(pattern, policy.LockMarker, line.locked, catalogRegionName(policy, line.region), label, catalogExitLabel(line.exitType), index+1)
+			expanded = append(expanded, node)
+		}
 	}
 	return expanded, true, nil
 }

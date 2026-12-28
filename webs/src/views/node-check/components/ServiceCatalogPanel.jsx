@@ -43,6 +43,7 @@ function SummaryCards({ summary, t }) {
     ['lowSpeed', summary.lowSpeed],
     ['notMeasured', summary.notMeasured],
     ['staleSpeed', summary.staleSpeed],
+    ['staleConnectivity', summary.staleConnectivity],
     ['unreachable', summary.unreachable],
     ['isolated', summary.isolated],
     ['genericEntries', summary.genericEntries],
@@ -226,6 +227,14 @@ export default function ServiceCatalogPanel({ notify }) {
             <TextField
               type="number"
               size="small"
+              label={t('detectionCenter.catalog.connectivityAge')}
+              value={policy?.maxConnectivityAgeHours ?? 48}
+              onChange={(event) => setPolicy((prev) => ({ ...prev, maxConnectivityAgeHours: Number(event.target.value) || 0 }))}
+              inputProps={{ min: 1 }}
+            />
+            <TextField
+              type="number"
+              size="small"
               label={t('detectionCenter.catalog.unlockAge')}
               value={policy?.maxUnlockAgeHours ?? 48}
               onChange={(event) => setPolicy((prev) => ({ ...prev, maxUnlockAgeHours: Number(event.target.value) || 0 }))}
@@ -275,7 +284,9 @@ export default function ServiceCatalogPanel({ notify }) {
             <TableHead>
               <TableRow>
                 <TableCell>{t('detectionCenter.catalog.service')}</TableCell>
+                <TableCell align="right">{t('detectionCenter.catalog.plannedLines')}</TableCell>
                 <TableCell align="right">{t('detectionCenter.catalog.actualLines')}</TableCell>
+                <TableCell align="right">{t('detectionCenter.catalog.validReceipts')}</TableCell>
                 <TableCell align="right">{t('detectionCenter.catalog.entryCount')}</TableCell>
                 <TableCell align="right">{t('detectionCenter.catalog.missing')}</TableCell>
                 <TableCell align="right">{t('detectionCenter.catalog.manualOnly')}</TableCell>
@@ -285,7 +296,9 @@ export default function ServiceCatalogPanel({ notify }) {
               {currentSummary.services.map((service) => (
                 <TableRow key={service.key}>
                   <TableCell>{service.label || service.key}</TableCell>
+                  <TableCell align="right">{service.plannedLines}</TableCell>
                   <TableCell align="right">{service.actualLines}</TableCell>
+                  <TableCell align="right">{service.validReceipts}</TableCell>
                   <TableCell align="right">{service.entryCount}</TableCell>
                   <TableCell align="right">{service.missing}</TableCell>
                   <TableCell align="right">{service.manualOnly}</TableCell>

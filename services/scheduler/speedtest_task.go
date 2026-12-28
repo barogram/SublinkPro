@@ -806,7 +806,7 @@ func runSpeedTestTask(ctx context.Context, taskID string, nodes []models.Node, t
 
 	// 批量写入所有测速结果到数据库（一次性操作，减少数据库I/O）
 	if remote != nil {
-		if err := remote.finish(ctx, nodes, speedTestResults, detectUnlock); err != nil {
+		if err := remote.finish(ctx, nodes, speedTestResults, detectUnlock, unlockProviders); err != nil {
 			_ = tm.FailTask(taskID, err.Error())
 			return err
 		}

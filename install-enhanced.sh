@@ -10,7 +10,7 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-DEFAULT_VERSION='v1.3.3-enhanced.3'
+DEFAULT_VERSION='v1.3.3-enhanced.4'
 RELEASES_URL_BASE="${SUBLINK_RELEASES_URL_BASE:-https://github.com/barogram/SublinkPro/releases/download}"
 INSTALL_DIR="${SUBLINK_INSTALL_DIR:-/usr/local/bin}"
 BINARY_PATH="$INSTALL_DIR/sublinkpro"
@@ -33,7 +33,7 @@ usage() {
 
 安装或更新 SublinkPro 增强版到 ${BINARY_PATH}，并创建/启动 systemd 服务 ${SERVICE_NAME}。
 默认固定版本: $DEFAULT_VERSION
-示例: sh install-enhanced.sh --version v1.3.3-enhanced.3
+示例: sh install-enhanced.sh --version v1.3.3-enhanced.4
 脚本从 https://github.com/barogram/SublinkPro/releases 下载二进制和 SHA256SUMS。
 EOF
 }

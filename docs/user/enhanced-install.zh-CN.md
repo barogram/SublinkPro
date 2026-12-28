@@ -12,14 +12,14 @@
 ## 发行通道与版本约定
 
 - 普通分支、Pull Request 和提交推送只运行验证，不创建 GitHub Release，也不推送容器镜像。
-- 正式发布只由 `enhanced` 上不可移动的标签触发，格式为 `v1.3.3-enhanced.<N>`；已发布标签不要移动或强推。当前固定版本为 `v1.3.3-enhanced.3`。
+- 正式发布只由 `enhanced` 上不可移动的标签触发，格式为 `v1.3.3-enhanced.<N>`；已发布标签不要移动或强推。当前固定版本为 `v1.3.3-enhanced.4`。
 - 每次标签发布会附带 `sublinkPro-linux-amd64`、`sublinkPro-linux-arm64`、`sublinkPro-darwin-arm64`、`slprobe-linux-amd64`、`slprobe-linux-arm64`、`slprobe-darwin-arm64`、`SHA256SUMS`、`VERSION` 和 `BUILD-INFO.txt`。
 - 容器镜像发布在 GitHub Container Registry（GHCR）的 Fork 命名空间，支持 `linux/amd64` 与 `linux/arm64`：
   - 主控：`ghcr.io/barogram/sublinkpro:<tag>`
   - 可选检测端：`ghcr.io/barogram/slprobe:<tag>`
 - `<tag>` 是固定版本；`latest` 只是最新版的便捷别名，不用于固定版本或回退。回退点请固定标签或发布说明中的 `@sha256:...` 摘要。
 - GHCR 包在仓库中设为 Public 后可匿名 `docker pull`，无需登录 GitHub。候选构建（分支、PR、普通推送）只验证同一提交，不进入稳定发行通道。
-- 当前固定版本 `v1.3.3-enhanced.3` 的镜像摘要（回退点）：主控 `ghcr.io/barogram/sublinkpro@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a`；可选检测端 `ghcr.io/barogram/slprobe@sha256:2ce5e0540ee8944793010d91b8d3ab51d3729513f8a54f9e0dcd57b6fad4fceb`。
+- 当前固定版本 `v1.3.3-enhanced.4` 的镜像摘要（回退点）：主控 `ghcr.io/barogram/sublinkpro@sha256:8a7e1e4fecdd768cb0db17986551b890726a74889f86625fd452d3c73ef75c35`；可选检测端 `ghcr.io/barogram/slprobe@sha256:6c04302ba1fe8334a74c9396a462f85c686de4004da2a2a9044942bd8d60edfc`。
 - 发布说明和摘要由 [Release enhanced 工作流](https://github.com/barogram/SublinkPro/blob/enhanced/.github/workflows/release-enhanced.yml) 生成，来源提交、镜像标签与 `@sha256` 摘要均记录在对应 GitHub Release 中。
 
 ## 首次安装：Docker Compose（推荐）
@@ -38,7 +38,7 @@ docker compose up -d
 ```yaml
 services:
   sublinkpro:
-    image: ghcr.io/barogram/sublinkpro:v1.3.3-enhanced.3@sha256:81058ac8dc4de1d3af2592c54b9d04b8843ae91eb80904e6dd90474825bb542a
+    image: ghcr.io/barogram/sublinkpro:v1.3.3-enhanced.4@sha256:8a7e1e4fecdd768cb0db17986551b890726a74889f86625fd452d3c73ef75c35
     container_name: sublinkpro
     ports:
       - "127.0.0.1:8000:8000"
@@ -72,15 +72,15 @@ services:
 
 ## 首次安装：Linux 二进制脚本
 
-`install-enhanced.sh` 面向 Linux amd64/arm64 主控，默认固定安装 `v1.3.3-enhanced.3`，不跟随 `latest`。脚本从 Fork Releases 下载二进制与同标签 `SHA256SUMS`，校验通过后安装到 `/usr/local/bin/sublinkpro`，创建数据目录 `/var/lib/sublinkpro` 下的 `db`、`template`、`logs`、`backups`，并创建 systemd 服务 `sublinkpro.service`（不覆盖已有数据目录和已有服务文件）。
+`install-enhanced.sh` 面向 Linux amd64/arm64 主控，默认固定安装 `v1.3.3-enhanced.4`，不跟随 `latest`。脚本从 Fork Releases 下载二进制与同标签 `SHA256SUMS`，校验通过后安装到 `/usr/local/bin/sublinkpro`，创建数据目录 `/var/lib/sublinkpro` 下的 `db`、`template`、`logs`、`backups`，并创建 systemd 服务 `sublinkpro.service`（不覆盖已有数据目录和已有服务文件）。
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/barogram/SublinkPro/enhanced/install-enhanced.sh
-sudo sh install-enhanced.sh --version v1.3.3-enhanced.3
+sudo sh install-enhanced.sh --version v1.3.3-enhanced.4
 ```
 
 - 支持的架构：Linux `amd64`、`arm64`。
-- 可用 `--version <tag>` 安装或升级到指定增强版标签，例如 `--version v1.3.3-enhanced.3`。
+- 可用 `--version <tag>` 安装或升级到指定增强版标签，例如 `--version v1.3.3-enhanced.4`。
 - 脚本只修改 `sublinkpro` 相关路径；如机器上仍有上游 `sublink.service` 或 `/usr/local/bin/sublink`，请先单独停止并禁用它，避免端口冲突。
 - 服务文件以注释形式预留 `#Environment=SUBLINK_RESTORE_MODE=1`；需要离线恢复时再启用。
 - 也可手动从 Releases 下载对应平台二进制，使用同目录 `SHA256SUMS` 校验（Linux：`sha256sum -c SHA256SUMS`；macOS：`shasum -a 256 -c SHA256SUMS`）。

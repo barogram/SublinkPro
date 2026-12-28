@@ -14,7 +14,7 @@ main `SKILL.md`.
 
 ## Defaults & key facts
 
-- **Enhanced fork (this repository)**: the default branch is `enhanced` and releases use immutable tags such as `v1.3.3-enhanced.3`. Images are published to GHCR as `ghcr.io/barogram/sublinkpro:<tag>` and the optional probe worker as `ghcr.io/barogram/slprobe:<tag>` (`linux/amd64`, `linux/arm64`). Pin an immutable tag or the `@sha256:...` digest from the GitHub Release notes for upgrades and rollbacks; `:latest` is only a convenience alias. GHCR packages must be public for anonymous pulls. Use `install-enhanced.sh --version <tag>` for Linux binary installs and see [Enhanced installation](https://github.com/barogram/SublinkPro/blob/enhanced/docs/user/enhanced-install.md) for migration, rollback, and recovery mode details.
+- **Enhanced fork (this repository)**: the default branch is `enhanced` and releases use immutable tags such as `v1.3.3-enhanced.4`. Images are published to GHCR as `ghcr.io/barogram/sublinkpro:<tag>` and the optional probe worker as `ghcr.io/barogram/slprobe:<tag>` (`linux/amd64`, `linux/arm64`). Pin an immutable tag or the `@sha256:...` digest from the GitHub Release notes for upgrades and rollbacks; `:latest` is only a convenience alias. GHCR packages must be public for anonymous pulls. Use `install-enhanced.sh --version <tag>` for Linux binary installs and see [Enhanced installation](https://github.com/barogram/SublinkPro/blob/enhanced/docs/user/enhanced-install.md) for migration, rollback, and recovery mode details.
 - **Upstream images** (for reference) include `zerodeng/sublink-pro:latest` for stable releases, `zerodeng/sublink-pro:dev` for rolling development builds, and `zerodeng/sublink-pro:preview` for rolling main-branch prereleases. To pin a Preview, copy its timestamped image tag from the prerelease notes.
 - **Port:** `8000` (web UI + API).
 - **Default login:** `admin` / `123456` — tell the user to change it immediately.
@@ -175,7 +175,7 @@ For the enhanced fork on Linux amd64/arm64, use the fixed-version installer inst
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/barogram/SublinkPro/enhanced/install-enhanced.sh
-sudo sh install-enhanced.sh --version v1.3.3-enhanced.3
+sudo sh install-enhanced.sh --version v1.3.3-enhanced.4
 ```
 
 ---

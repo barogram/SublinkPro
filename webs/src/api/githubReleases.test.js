@@ -25,13 +25,13 @@ test('stable and preview builds select their release sources', () => {
 });
 
 test('enhanced versions compare the numbered enhanced release from the fork', () => {
-  const current = 'v1.3.3-enhanced.3';
+  const current = 'v1.3.3-enhanced.4';
   assert.equal(getVersionChannel(current), 'enhanced');
   assert.equal(getVersionSource(current), GITHUB_RELEASES_API);
 
   const releases = [
     release('v1.3.0', 25),
-    release('v1.3.3-enhanced.3', 24),
+    release('v1.3.3-enhanced.4', 24),
     release('v1.3.3-enhanced.10', 22),
     release('v1.3.3-enhanced.99', 21, { prerelease: true }),
     release('v1.3.3-enhanced.98', 20, { draft: true })

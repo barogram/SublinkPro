@@ -91,8 +91,8 @@ main "$@"
             self.assertEqual(
                 urls,
                 [
-                    "https://github.com/barogram/SublinkPro/releases/download/v1.3.3-enhanced.3/SHA256SUMS",
-                    "https://github.com/barogram/SublinkPro/releases/download/v1.3.3-enhanced.3/sublinkPro-linux-amd64",
+                    "https://github.com/barogram/SublinkPro/releases/download/v1.3.3-enhanced.4/SHA256SUMS",
+                    "https://github.com/barogram/SublinkPro/releases/download/v1.3.3-enhanced.4/sublinkPro-linux-amd64",
                 ],
             )
             service_text = service.read_text(encoding="utf-8")

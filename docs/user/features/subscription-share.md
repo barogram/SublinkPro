@@ -69,8 +69,18 @@ The access logs dialog loads 20 records per page by default. Use the pagination 
 
 ## Subscription Output Formats
 
-- Built-in outputs include `clash`, `mihomo`, `surge`, `v2ray`, and `uri`.
-- Select **URI** in the share details or batch export. `/c/?token=<shareToken>&client=uri` returns the stored links of all nodes selected by the subscription's filtering, ordering and renaming rules, one link per line in UTF-8. It includes links for protocols that V2Ray skips, such as Snell, OpenVPN and Sudoku. Output and node filter scripts receive `uri` as the client type. Each importing app determines which links it supports, including any project-specific link formats.
+Subscription compatibility depends on the output format, node settings, and the client's core and version.
+
+| Output format | SublinkPro output |
+| --- | --- |
+| `clash` / `mihomo` | Both targets use the same native YAML renderer and can export all node types in the [protocol list](../../../README.en.md#-multi-protocol-support) |
+| `surge` | Native configuration for Shadowsocks, Trojan, VMess, VLESS, Hysteria 2, TUIC, AnyTLS, Snell, HTTP, and HTTPS |
+| `v2ray` | Base64-encoded list of node links that skips Mieru, Snell, OpenVPN, Sudoku, and MASQUE |
+| `uri` | UTF-8 plain text with one node link per line, including SublinkPro-specific link formats |
+
+See the compatibility notes for [Hysteria 2](#hysteria-2-link-compatibility), [VLESS and Trojan REALITY](#vless-reality-compatibility), [Mieru](#mieru-output-notes), [Sudoku](#sudoku-support), [MASQUE](#masque-support), [NaiveProxy](#naiveproxy-support), [Snell](#snell-output-notes), and [OpenVPN](#openvpn-output-notes).
+
+- Select **URI** in the share details or batch export. `/c/?token=<shareToken>&client=uri` returns the stored links of all nodes selected by the subscription's filtering, ordering and renaming rules. Output and node filter scripts receive `uri` as the client type. Each importing app determines which links it supports, including any project-specific link formats.
 - When **Application Settings -> Sub-Store** is enabled and targets are selected, share links can also request the selected expanded targets: `loon`, `egern`, `stash`, `surfboard`, `shadowrocket`, `quanx`, `sing-box`, and `json`.
 - Expanded outputs use SublinkPro's mihomo/Clash YAML as the bridge format and call the external Sub-Store sidecar. The sidecar parser converts proxy nodes only; strategy groups, rules, DNS sections, and other full Clash configuration sections are not preserved in those expanded outputs.
 - If an expanded client is requested while the sidecar is not configured or the target is not selected in Application Settings, the request returns a clear error instead of silently falling back to V2ray.
@@ -142,10 +152,16 @@ $Name$ServiceMarks({"prefix":" · ","services":[{"provider":"youtube_premium","l
 
 Matching marks appear in service order, joined by ` · ` by default. When nothing matches, the whole block and its prefix and suffix are omitted. Set `"region":true` for a service to include its saved region when available, for example `GPT-US`. Display text accepts single-line Unicode and rejects ASCII commas, equals signs, and control characters.
 
+## Hysteria 2 Link Compatibility
+
+Hysteria 2 supports both `hy2://` and `hysteria2://` links. For userpass authentication, `hy2://user:pass@example.invalid:443` and `hy2://user%3Apass@example.invalid:443` both preserve the complete `user:pass` credential.
+
+Percent-encode reserved characters in credentials. SublinkPro decodes URI components once and preserves their meaning when re-exporting links.
+
 ## Mieru Output Notes
 
 - Clash/mihomo subscriptions render Mieru as YAML with `server`, `port` or `port-range`, `transport`, credentials, and optional `multiplexing`, `handshake-mode`, `traffic-pattern`, and `dialer-proxy`.
-- Adding nodes accepts both [official Mieru formats](https://github.com/enfein/mieru/blob/v3.39.0/docs/client-install.md#sharing-client-settings). `mieru://` carries a Base64 Protobuf client configuration. `mierus://` uses query parameters such as `port=2090-2099&profile=default&protocol=TCP`. Each link represents one SublinkPro node. Clash/mihomo export requires one server, one transport and a single port or one contiguous port range. Multiple bindings can form one range when they use the same transport and have no gaps. SublinkPro skips incompatible nodes. Raw edits preserve the input format and the other bindings.
+- To add Mieru nodes, use Clash/mihomo YAML containing `type: mieru` or either [official Mieru share-link format](https://github.com/enfein/mieru/blob/v3.39.0/docs/client-install.md#sharing-client-settings). `mieru://` carries a Base64 Protobuf client configuration. `mierus://` uses query parameters such as `port=2090-2099&profile=default&protocol=TCP`. Each link represents one SublinkPro node. Clash/mihomo export requires one server, one transport and a single port or one contiguous port range. Multiple bindings can form one range when they use the same transport and have no gaps. SublinkPro skips incompatible nodes. Raw edits preserve the input format and the other bindings.
 - The startup migration converts valid historical SublinkPro links to `mierus://` while preserving the node IDs. Migration logs identify records whose links need correction.
 - `/c?client=v2ray` and Surge currently do not support Mieru. SublinkPro skips Mieru nodes, does not write `mieru://` links into v2ray base64, and does not generate Surge config for them.
 
@@ -164,17 +180,24 @@ Matching marks appear in service order, joined by ` · ` by default. When nothin
 - YAML export through `client=clash` or `client=mihomo` preserves the keys, tunnel configuration, DNS, IP stack, congestion settings and applicable `dialer-proxy`. `client=uri` includes the node's share link with any SublinkPro extensions. The native v2ray and Surge outputs skip MASQUE. Both the link and YAML contain the client private key and should be handled as credentials.
 - Use credentials from an already registered device. The common link forms carry the private key in the userinfo or `privateKey` parameter, the server key in `publickey` or `publicKey`, and tunnel addresses in `address` or `ip` and `ipv6`. Links for known consumer WARP endpoints may omit the server public key. Supply the actual server public key for custom endpoints and use Mihomo YAML for its advanced options. Built-in connections check the server public key by default.
 
+## NaiveProxy Support
+
+- Paste a `naive+https://user:pass@proxy.example.com#Naive` or `naive+quic://` link, or import Clash/mihomo YAML containing `type: naive`. The airport protocol filter uses `naive`. HTTPS and QUIC links default to port 443. [Community share-link format](https://github.com/klzgrad/naiveproxy/issues/86)
+- Clash/mihomo exports write `type: naive` and preserve credentials, transport, SNI, the PEM trust root, ECH, CONNECT headers, timeouts, and shared connection options. UDP forwarding requires both `udp` and `udp-over-tcp`, plus server support for UoT. Node tests and SOCKS5 forwarding use the built-in Mihomo v1.19.36. Exported YAML requires a Mihomo core at v1.19.36 or later with Naive support enabled. [Mihomo Naive options](https://wiki.metacubex.one/en/config/proxies/naive/) · [Mihomo v1.19.36 release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36)
+- `client=v2ray` includes HTTPS and QUIC NaiveProxy links in the Base64 subscription for v2rayN with a Naive-capable sing-box core. It adds `security=tls` and preserves supported fields such as `sni` and `insecure-concurrency`. The v2ray output skips plaintext HTTP and nodes with a custom CA, enabled ECH, or extra CONNECT headers. Use Clash/mihomo YAML for those nodes and to transfer advanced Mihomo options. [v2rayN Naive link parser](https://github.com/2dust/v2rayN/blob/master/v2rayN/ServiceLib/Handler/Fmt/NaiveFmt.cs) · [v2rayN core requirements](https://github.com/2dust/v2rayN/pull/8819)
+- URI output includes NaiveProxy links. SublinkPro accepts `naive://` and `naiveproxy://` as HTTPS aliases and uses `naive+http://` for explicit plaintext HTTP transport (port 80 by default). It stores Mihomo settings as query parameters, using YAML field names for options such as `sni`, `ca`, `udp-over-tcp`, and `dialer-proxy`, and `ech`, `ech-config`, and `ech-query-server-name` for ECH. Surge output skips NaiveProxy.
+
 ## Snell Output Notes
 
 - Snell supports Clash/mihomo and Surge output. `/c?client=clash` outputs mihomo YAML fields including `type: snell`, `server`, `port`, `psk`, plus optional `version`, `udp`, `obfs-opts` (`mode` / `host`), the shared connection-layer options `tfo`, `mptcp`, `interface-name`, `routing-mark`, `ip-version`, and chain proxy `dialer-proxy`. `/c?client=surge` outputs `snell, server, port, psk=...` and appends `version`, `obfs`, `obfs-host`, `udp-relay`, and `tfo` when present (the other mihomo-only connection-layer options have no Surge equivalent).
 - Snell has no official general share-link schema; mihomo describes Snell with Clash YAML fields. SublinkPro internally uses `snell://server:port?psk=...&version=...&obfs=...&obfs-host=...#name` as the raw edit and Clash/mihomo, Surge import write back format. `version` defaults to mihomo's Snell v1 and accepts 1/2/3.
-- `/c?client=v2ray` currently does not support Snell. SublinkPro skips Snell nodes and does not write `snell://` links into v2ray base64.
+- `client=uri` includes these SublinkPro links. `client=v2ray` skips Snell nodes.
 
 ## OpenVPN Output Notes
 
 - `/c?client=clash` writes OpenVPN nodes as `type: openvpn` and preserves the imported Mihomo fields, including PEM/key blocks, credentials, transport and cipher options, keepalive, IP stack, DNS, shared connection-layer options, and chain proxy `dialer-proxy`.
 - SublinkPro stores OpenVPN nodes as `openvpn://server:port?...#name` for raw editing and Clash/mihomo round trips. The URI output includes this project-specific link format. Direct `.ovpn` import is not supported.
-- `/c?client=v2ray` and Surge skip OpenVPN nodes. Sensitive key material is URL-encoded, not encrypted, in the stored internal link.
+- `/c?client=v2ray` and Surge skip OpenVPN nodes. The internal links store certificate and private-key material as URL-encoded plaintext. Treat those links as credentials and restrict database access.
 
 ## VLESS XHTTP Output Notes
 

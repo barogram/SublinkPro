@@ -4,6 +4,8 @@
 
 [文档首页](../README.md)
 
+- [从导入节点到客户端订阅的快速使用指南](quick-start.zh-CN.md)
+
 ## 安装与运维
 
 - [增强版 Fork 安装、升级与回退](enhanced-install.zh-CN.md)
